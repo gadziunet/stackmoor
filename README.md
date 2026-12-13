@@ -4,7 +4,7 @@
 
 A self-hosted web panel for Docker Compose stacks – in the spirit of Dockge, but you never have to think about volume paths. Every stack keeps its data in its own folder, backups include database dumps, and every app can get a local domain with a real HTTPS certificate.
 
-**[Website](https://stackmoor.dev)** · **[Documentation](https://docs.stackmoor.dev)** · **[Releases](https://github.com/gadziunet/stackmoor/releases)** · [Polski](README.pl.md)
+**[Website](https://stackmoor.dev)** · **[Documentation](https://stackmoor.dev/docs/)** · **[Releases](https://github.com/gadziunet/stackmoor/releases)** · [Polski](README.pl.md)
 
 > **Status:** v0.6 – stacks, automatic volumes, local domains, backups and restoring a whole server from a backup work and are used on real servers. Still young software – keep your own backups too.
 
@@ -93,7 +93,7 @@ Send chosen apps through your **WireGuard** tunnel – like a second internet co
 1. **Network → VPN:** add a tunnel – paste your `.conf` file.
 2. **Stack → VPN:** choose the tunnel and the services that should use it.
 
-What goes through the tunnel follows `AllowedIPs` in your file. **Kill switch is always on:** if the tunnel is down, those apps have no internet at all and the panel shows a warning. Details: [docs.stackmoor.dev/guides/vpn](https://docs.stackmoor.dev/guides/vpn/).
+What goes through the tunnel follows `AllowedIPs` in your file. **Kill switch is always on:** if the tunnel is down, those apps have no internet at all and the panel shows a warning. Details: [stackmoor.dev/docs/guides/vpn](https://stackmoor.dev/docs/guides/vpn/).
 
 ## Roadmap
 

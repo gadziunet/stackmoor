@@ -4,7 +4,7 @@
 
 Webowy panel do stacków Docker Compose na własnym serwerze – w duchu Dockge, ale bez myślenia o ścieżkach wolumenów. Każdy stack trzyma dane we własnym folderze, kopie zapasowe obejmują zrzuty baz danych, a każda aplikacja może dostać domenę lokalną z prawdziwym certyfikatem HTTPS.
 
-**[Strona](https://stackmoor.dev)** · **[Dokumentacja](https://docs.stackmoor.dev/pl/)** · **[Wydania](https://github.com/gadziunet/stackmoor/releases)** · [English](README.md)
+**[Strona](https://stackmoor.dev)** · **[Dokumentacja](https://stackmoor.dev/docs/pl/)** · **[Wydania](https://github.com/gadziunet/stackmoor/releases)** · [English](README.md)
 
 > **Status:** v0.6 – stacki, automatyczne wolumeny, domeny lokalne, kopie zapasowe i przywracanie całego serwera z kopii działają i są używane na prawdziwych serwerach. To wciąż młode oprogramowanie – miej też własne kopie.
 
@@ -102,7 +102,7 @@ Wybrane aplikacje wysyłają ruch Twoim tunelem **WireGuard** – jak drugie ł�
 1. **Sieć → VPN:** dodaj tunel – wklej swój plik `.conf`.
 2. **Stack → VPN:** wybierz tunel i usługi, które mają z niego korzystać.
 
-To, co idzie tunelem, wynika z `AllowedIPs` w Twoim pliku. **Blokada (kill switch) jest zawsze włączona:** gdy tunel nie działa, te aplikacje nie mają w ogóle internetu, a panel pokazuje ostrzeżenie. Szczegóły: [docs.stackmoor.dev/pl/guides/vpn](https://docs.stackmoor.dev/pl/guides/vpn/).
+To, co idzie tunelem, wynika z `AllowedIPs` w Twoim pliku. **Blokada (kill switch) jest zawsze włączona:** gdy tunel nie działa, te aplikacje nie mają w ogóle internetu, a panel pokazuje ostrzeżenie. Szczegóły: [stackmoor.dev/docs/pl/guides/vpn](https://stackmoor.dev/docs/pl/guides/vpn/).
 
 ## Plan
 
