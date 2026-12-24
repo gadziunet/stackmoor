@@ -8,6 +8,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Do zrobienia
 
+- Node 22 → 26 (LTS) w `Dockerfile` i w testach na GitHubie, jako 0.15.1; wsparcie Node 22 kończy się 30.04.2027 (dodano 2026-12-24)
 - Dalsze wzmocnienia: ściślejsze sprawdzanie konfiguracji VPN (WireGuard `.conf`) (z README, 2026-11-23)
 - Dalsze wzmocnienia: bezpieczniejszy zapis plików w folderach stacków (z README, 2026-11-23)
 - Więcej języków interfejsu (z README, 2026-11-23)
