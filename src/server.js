@@ -147,6 +147,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '1mb' }));
+// Express 5 leaves req.body undefined when a request has no body.
+app.use((req, _res, next) => { req.body ??= {}; next(); });
 app.use(i18nMiddleware);
 
 // ---------- panel only through its domain ----------
@@ -753,7 +755,7 @@ const publicDir = path.join(__dirname, '..', 'public');
 // No caching without asking: after an update the browser must not keep the old UI.
 // (ETags keep it cheap – an unchanged file is answered with 304.)
 app.use(express.static(publicDir, { index: 'index.html', maxAge: 0, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
-app.get('*', (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+app.get('/{*path}', (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
@@ -767,7 +769,8 @@ app.use((err, req, res, _next) => {
   }
 });
 
-app.listen(config.port, config.host, () => {
+app.listen(config.port, config.host, (err) => {
+  if (err) throw err; // e.g. the port is taken (Express 5 passes it here)
   console.log(`Stackmoor ${VERSION} listening on http://${config.host}:${config.port}`);
   console.log(`Stacks: ${config.stacksDir}, panel data: ${config.dataDir}`);
 });
