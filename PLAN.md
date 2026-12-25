@@ -8,7 +8,6 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Do zrobienia
 
-- Node 22 → 26 (LTS) w `Dockerfile` i w testach na GitHubie, jako 0.15.1; wsparcie Node 22 kończy się 30.04.2027 (dodano 2026-12-24)
 - Dalsze wzmocnienia: ściślejsze sprawdzanie konfiguracji VPN (WireGuard `.conf`) (z README, 2026-11-23)
 - Dalsze wzmocnienia: bezpieczniejszy zapis plików w folderach stacków (z README, 2026-11-23)
 - Więcej języków interfejsu (z README, 2026-11-23)
@@ -18,6 +17,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Zrobione
 
+- Node 22 → 26 (LTS) w `Dockerfile` i w testach na GitHubie (0.15.1, 2026-12-25)
 - Karty na pulpicie na całą szerokość okna, aktualizacja bibliotek (Express 5, better-sqlite3 13, yaml 2.9), `CHANGELOG.md` (0.15.0, 2026-12-24)
 - Wersja w `package.json` poprawiona z 0.4.0 na 0.13.1: lokalne i samodzielnie budowane panele pokazują prawdziwą wersję (2026-11-23)
 - Osobna, wewnętrzna sieć Dockera dla Caddy i panelu (0.13.1, 2026-11-12)
