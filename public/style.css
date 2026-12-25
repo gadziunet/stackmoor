@@ -424,6 +424,19 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .vpn-card .kv a { color: var(--text); }
 .days { gap: 12px; }
 
+/* ---------- resources ---------- */
+.summary .warn { color: var(--warn); }
+.use-bar { margin: 4px 0; }
+.use-bar.warn span { background: var(--warn); }
+.use-bar.bad span { background: var(--bad); }
+.use-count { margin-left: auto; }
+.use-table { overflow-x: auto; margin-bottom: 12px; }
+.use-table th:not(:first-child), .use-table td:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.use-table td:first-child { white-space: nowrap; }
+.use-table .dot { display: inline-block; margin-right: 6px; }
+.use-table th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+.use-table th[aria-sort] button { color: var(--text); font-weight: 600; }
+
 /* ---------- phone ---------- */
 .lbl-short { display: none; }
 .bottom-nav { display: none; }
@@ -448,7 +461,7 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
   .update-banner .acts { margin-left: 0; }
   .statusbar { padding: 7px 16px; gap: 4px 12px; font-size: 11px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
   .bottom-nav {
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
     background: var(--bg); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -478,6 +491,8 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
   .events time { width: auto; }
   #toast { bottom: 140px; }
 }
+
+@media (max-width: 350px) { .bottom-nav a { font-size: 10px; } }
 
 /* Automatic updates: the stacks to update */
 .au-list { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 6px; }

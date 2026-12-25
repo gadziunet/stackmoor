@@ -23,6 +23,7 @@ import { buildOverview } from './overview.js';
 import { createProxies, checkTarget, cleanProxy, targetUrl } from './proxies.js';
 import { createAutoUpdate } from './autoupdate.js';
 import { createSystem } from './system.js';
+import { createUsage } from './usage.js';
 import { createNotifier, createStackWatch, telegramChats, EVENTS, TYPES } from './notify.js';
 import { createPangolin } from './pangolin.js';
 import { createSetupToken } from './setup-token.js';
@@ -119,6 +120,7 @@ function notifyUpdates(st) {
   if (fresh.length) notify('stackUpdates', { stacks: fresh.join(', ') }, { subject: fresh.join(',') });
 }
 system.startMonitor();
+const usage = createUsage({ db, stacks, stacksDir: config.stacksDir });
 
 // Changes with every start – the page uses it to notice that the panel restarted.
 const BOOT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -527,6 +529,11 @@ app.get('/api/system', wrap(async (req, res) => {
   const info = await system.info({ fresh: req.query.fresh === '1' });
   res.json({ ...info, error: info.error ? req.t(info.error) : null });
 }));
+app.get('/api/usage', wrap(async (_req, res) => res.json(await usage.read())));
+app.post('/api/usage/sizes', (_req, res) => {
+  usage.countSizes();
+  res.status(202).json({ ok: true });
+});
 app.post('/api/system/reboot', wrap(async (_req, res) => res.json(await system.reboot('manual'))));
 app.put('/api/system/schedule', (req, res) => res.json(system.saveSchedule(req.body || {})));
 app.put('/api/system/auto-reboot', wrap(async (req, res) => res.json(await system.setAutoReboot(req.body || {}))));

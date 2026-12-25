@@ -122,6 +122,7 @@ To, co idzie tunelem, wynika z `AllowedIPs` w Twoim pliku. **Blokada (kill switc
 - [x] Osobna, wewnętrzna sieć Dockera dla Caddy i panelu – aplikacje nie mają bezpośredniego dostępu do panelu (0.13.1)
 - [x] Przywracanie jak w Cloudronie (0.14): kopie zapisują dokładne obrazy, przywrócenie sprowadza obrazy, pliki i bazy danych; *Przywróć stan sprzed aktualizacji* po nieudanej automatycznej aktualizacji; instalator wypisuje link, który sam wpisuje kod instalacyjny
 - [x] Pulpit na całą szerokość okna; Express 5 i better-sqlite3 13 (0.15)
+- [x] Zasoby: procesor, pamięć RAM, miejsce na dysku i zużycie każdej aplikacji (0.16)
 - [ ] Dalsze wzmocnienia: ściślejsze sprawdzanie konfiguracji VPN, bezpieczniejszy zapis plików w folderach stacków
 - [ ] Więcej języków interfejsu
 - [ ] Szablon Unraid w Community Apps

@@ -17,6 +17,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Zrobione
 
+- Zakładka „Zasoby”: CPU, RAM, miejsce na dysku i rozmiar aplikacji (0.16.0, 2026-12-25)
 - Node 22 → 26 (LTS) w `Dockerfile` i w testach na GitHubie (0.15.1, 2026-12-25)
 - Karty na pulpicie na całą szerokość okna, aktualizacja bibliotek (Express 5, better-sqlite3 13, yaml 2.9), `CHANGELOG.md` (0.15.0, 2026-12-24)
 - Wersja w `package.json` poprawiona z 0.4.0 na 0.13.1: lokalne i samodzielnie budowane panele pokazują prawdziwą wersję (2026-11-23)

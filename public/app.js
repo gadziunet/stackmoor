@@ -39,6 +39,7 @@ const ICON = {
   backups: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
   domains: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
   network: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6l8-3z"/>',
+  usage: '<path d="M4 20V11M10 20V4M16 20v-7M22 20H2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
@@ -584,6 +585,7 @@ function route() {
   if (h === 'new') return { page: 'new', nav: 'home' };
   if (h === 'backups') return { page: 'backups', tab: 'backups', nav: 'backups' };
   if (h === 'domains') return { page: 'domains', tab: 'domains', nav: 'domains' };
+  if (h === 'usage') return { page: 'usage', nav: 'usage' };
   if (h === 'account') return { page: 'account', tab: 'account', nav: '' };
   const net = h.match(/^network(?:\/([a-z]+))?$/);
   if (net) return { page: 'network', tab: net[1] || 'vpn', nav: 'network' };
@@ -601,6 +603,7 @@ const NAV = [
   ['backups', '#/backups', 'nav.backups', 'backups'],
   ['domains', '#/domains', 'nav.domains', 'domains'],
   ['network', '#/network', 'nav.network', 'network'],
+  ['usage', '#/usage', 'nav.usage', 'usage'],
   ['settings', '#/settings', 'nav.settings', 'settings'],
 ];
 
@@ -1778,6 +1781,93 @@ async function renderPage(page) {
   if (page === 'backups') return settingsBackups(body);
   if (page === 'domains') return settingsDomains(body);
   return settingsAccount(body);
+}
+
+// ---------- resources: CPU, memory, disks, size of each app ----------
+
+const USAGE_COLS = ['name', 'cpu', 'mem', 'data', 'image', 'total'];
+let usageSort = { by: 'total', desc: true };
+
+async function renderUsage() {
+  const main = frame('page');
+  main.classList.add('wide');
+  main.innerHTML = `<div class="head"><div class="ht"><h1>${t('nav.usage')}</h1><p class="lead">${t('use.lead')}</p></div></div><div id="use-body"><p class="hint">${t('stack.loading')}</p></div>`;
+  const body = document.getElementById('use-body');
+  // Read again a few seconds after each answer, as long as this page is open and visible.
+  while (body.isConnected) {
+    if (!document.hidden) {
+      try {
+        const d = await api('GET', '/api/usage');
+        if (!body.isConnected) return;
+        drawUsage(body, d);
+      } catch (err) {
+        if (!body.isConnected) return;
+        body.innerHTML = errorBox(err);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+}
+
+function drawUsage(body, d) {
+  const pct = (v) => (v === null || v === undefined ? '—' : `${v.toFixed(v < 10 ? 1 : 0)}%`);
+  const tile = (label, p, detail) => {
+    const level = p >= 90 ? 'bad' : p >= 75 ? 'warn' : '';
+    return `<div><span class="k">${label}</span><span class="v ${level}">${pct(p)}</span>
+      <div class="progress use-bar ${level}" aria-hidden="true"><span style="width:${Math.min(100, p || 0)}%"></span></div>
+      <span class="k">${detail}</span></div>`;
+  };
+  const m = d.memory;
+  const tiles = [
+    tile(t('use.cpu'), d.cpu, t('use.cores', { n: d.cores, load: d.load[0].toFixed(2) })),
+    tile(t('use.mem'), m.total ? (m.used / m.total) * 100 : null,
+      t('use.ofTotal', { used: fmtBytes(m.used), total: fmtBytes(m.total) }) + (m.swapUsed ? ` · ${t('use.swap', { used: fmtBytes(m.swapUsed) })}` : '')),
+    ...d.disks.map((x) => tile(d.disks.length === 1 ? t('use.disk') : t(`use.disk.${x.holds[0]}`),
+      (x.used / (x.used + x.free)) * 100, t('use.free', { free: fmtBytes(x.free), total: fmtBytes(x.total) }))),
+  ];
+
+  const row = (name, state) => {
+    const live = d.live[name];
+    const size = d.sizes?.stacks[name];
+    return {
+      name, state, cpu: live?.cpu ?? null, mem: live?.mem ?? null,
+      data: size?.data ?? null, image: size?.image ?? null, total: size ? size.data + size.image : null,
+    };
+  };
+  const { by, desc } = usageSort;
+  const rows = d.stacks.map((s) => row(s.name, s.state)).sort((a, b) => {
+    const c = by === 'name' ? a.name.localeCompare(b.name) : (a[by] ?? -1) - (b[by] ?? -1);
+    return (desc ? -c : c) || a.name.localeCompare(b.name);
+  });
+  if (d.live[''] || d.sizes?.stacks['']) rows.push(row('', ''));
+
+  const focused = body.contains(document.activeElement) ? document.activeElement.id : '';
+  const left = body.querySelector('.use-table')?.scrollLeft || 0;
+  body.innerHTML = `
+    <div class="summary">${tiles.join('')}</div>
+    <div class="dash-head"><h1>${t('use.apps')}</h1>
+      <p class="hint">${d.counting ? t('use.counting') : d.sizes ? t('use.counted', { ago: ago(d.sizes.at) }) : ''}</p>
+      <button type="button" class="btn small use-count" id="use-count" ${d.counting ? 'disabled' : ''}>${t('use.recount')}</button></div>
+    <div class="use-table"><table>
+      <thead><tr>${USAGE_COLS.map((k) => `<th${by === k ? ` aria-sort="${desc ? 'descending' : 'ascending'}"` : ''}><button type="button" id="use-by-${k}" data-by="${k}">${t(k === 'name' ? 'use.app' : `use.${k}`)}${by === k ? (desc ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r) => `<tr>
+        <td>${r.name ? `<span class="dot ${r.state}" title="${esc(stateLabel(r.state))}"></span> <a href="#/stack/${esc(r.name)}">${esc(r.name)}</a>` : `<span class="hint">${t('use.other')}</span>`}</td>
+        <td>${pct(r.cpu)}</td>${['mem', 'data', 'image', 'total'].map((k) => `<td>${r[k] === null ? '—' : fmtBytes(r[k])}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>
+    <p class="hint">${t('use.note')}</p>`;
+  body.querySelector('.use-table').scrollLeft = left;
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  body.querySelectorAll('[data-by]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.by;
+    usageSort = { by: k, desc: k === by ? !desc : k !== 'name' };
+    drawUsage(body, d);
+  }));
+  document.getElementById('use-count').addEventListener('click', async () => {
+    try {
+      await api('POST', '/api/usage/sizes');
+      if (body.isConnected) drawUsage(body, { ...d, counting: true });
+    } catch (err) { toast(err.message); }
+  });
 }
 
 /** Network: VPN now, Pangolin later. */
@@ -3718,6 +3808,7 @@ function render() {
   else if (r.page === 'proxy') renderProxyForm(r.id);
   else if (r.page === 'settings') renderSettings(r.tab);
   else if (r.page === 'network') renderNetwork(r.tab);
+  else if (r.page === 'usage') renderUsage();
   else if (r.page === 'backups' || r.page === 'domains' || r.page === 'account') renderPage(r.page);
   else { frame('page'); renderHome(); }
 }
