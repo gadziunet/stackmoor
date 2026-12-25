@@ -437,6 +437,15 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .use-table th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
 .use-table th[aria-sort] button { color: var(--text); font-weight: 600; }
 
+.cl-row { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); padding: 12px 14px; }
+.cl-row > input { margin-top: 3px; flex: none; }
+.cl-row > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.cl-row .hint { margin: 0; font-size: 13px; }
+.cl-row select { align-self: flex-start; }
+.cl-row strong, .cl-size { color: var(--text); }
+.cl-size { font-weight: 600; font-size: 13.5px; }
+.cl-list { margin: 0; padding-left: 16px; max-height: 120px; overflow: auto; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+
 /* ---------- phone ---------- */
 .lbl-short { display: none; }
 .bottom-nav { display: none; }

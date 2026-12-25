@@ -113,7 +113,7 @@ What goes through the tunnel follows `AllowedIPs` in your file. **Kill switch is
 - [x] A separate internal Docker network for Caddy and the panel – apps can't reach the panel directly (0.13.1)
 - [x] Restore like Cloudron (0.14): backups record the exact images, a restore brings back images, files and databases; *Restore the state before the update* after a failed automatic update; the installer prints a link that fills in the setup code
 - [x] Dashboard across the whole window; Express 5 and better-sqlite3 13 (0.15)
-- [x] Resources: CPU, memory, disk space and how much each app uses (0.16)
+- [x] Resources: CPU, memory, disk space and how much each app uses; freeing up space: old images, build cache, temporary files, trash (0.16)
 - [ ] More hardening: stricter VPN config checks, safer file writes in stack folders
 - [ ] More interface languages
 - [ ] Unraid Community Apps template

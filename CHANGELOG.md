@@ -9,6 +9,12 @@ Notes for earlier versions are on the [Releases](https://github.com/gadziunet/st
 - **How much each app uses.** A table with CPU, memory, data and image size of every stack; click a column to sort by it. Containers outside the stacks have their own row.
 - Data is the stack's folder, its Docker volumes and files written inside its containers. Folders mounted from outside the stack (e.g. a media library) are not counted.
 - Sizes are counted in the background when you open the page (at most every 6 hours) or with *Count again*.
+- **Free up space.** A button that first shows what can be removed and how much space it takes, then removes only what you tick:
+  - old image versions left after updates (images with a name, e.g. of a stopped stack, stay),
+  - Docker's build cache,
+  - old temporary files of the server: `/tmp` not used for 10 days, `/var/tmp` for 30 days; folders used by containers are skipped. Not available on Unraid,
+  - the trash (deleted stacks and folders from before a restore) – older than 30 days, 7 days or everything. Never ticked by default and confirmed separately, because it holds data.
+- Data of your stacks and Docker volumes are never touched. Nothing is removed while a backup or an update is running.
 
 ### Upgrading
 - Nothing to do.

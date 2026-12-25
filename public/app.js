@@ -1791,7 +1791,9 @@ let usageSort = { by: 'total', desc: true };
 async function renderUsage() {
   const main = frame('page');
   main.classList.add('wide');
-  main.innerHTML = `<div class="head"><div class="ht"><h1>${t('nav.usage')}</h1><p class="lead">${t('use.lead')}</p></div></div><div id="use-body"><p class="hint">${t('stack.loading')}</p></div>`;
+  main.innerHTML = `<div class="head"><div class="ht"><h1>${t('nav.usage')}</h1><p class="lead">${t('use.lead')}</p></div>
+    <div class="actions"><button type="button" class="btn" id="cl-open">${t('cl.open')}</button></div></div><div id="use-body"><p class="hint">${t('stack.loading')}</p></div>`;
+  document.getElementById('cl-open').addEventListener('click', openCleanup);
   const body = document.getElementById('use-body');
   // Read again a few seconds after each answer, as long as this page is open and visible.
   while (body.isConnected) {
@@ -1867,6 +1869,91 @@ function drawUsage(body, d) {
       await api('POST', '/api/usage/sizes');
       if (body.isConnected) drawUsage(body, { ...d, counting: true });
     } catch (err) { toast(err.message); }
+  });
+}
+
+/** Shows what can be removed from the disk; removes only what is ticked. */
+async function openCleanup() {
+  closeDialog();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay" id="dialog">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+        <div class="dh"><h2 id="dlg-title">${t('cl.open')}</h2><button type="button" class="x" id="cl-x" aria-label="${t('cl.close')}">✕</button></div>
+        <div class="db" id="cl-body"><p class="hint" role="status">${t('cl.scanning')}</p><div class="progress indeterminate"><span></span></div></div>
+        <div class="df" id="cl-foot"></div>
+      </div>
+    </div>`);
+  const dlg = document.getElementById('dialog');
+  const body = document.getElementById('cl-body');
+  const foot = document.getElementById('cl-foot');
+  const x = document.getElementById('cl-x');
+  x.addEventListener('click', closeDialog);
+  x.focus();
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !x.disabled) closeDialog(); });
+
+  let d;
+  try { d = await api('GET', '/api/cleanup'); } catch (err) { body.innerHTML = errorBox(err); return; }
+  if (!dlg.isConnected) return;
+
+  const what = (o) => (o.error ? esc(o.error) : o.count ? t('cl.count', { n: o.count, size: fmtBytes(o.size) }) : t('cl.nothing'));
+  const item = (k, on) => `
+    <label class="cl-row"><input type="checkbox" id="cl-${k}" ${d[k].count ? (on ? 'checked' : '') : 'disabled'}>
+      <span><strong>${t(`cl.${k}`)}</strong><span class="hint">${t(`cl.${k}Hint`)}</span><span class="cl-size">${what(d[k])}</span></span></label>`;
+  body.innerHTML = `<p style="margin:0">${t('cl.lead')}</p>
+    ${item('images', true)}${item('cache', true)}${item('temp', true)}
+    <div class="cl-row"><input type="checkbox" id="cl-trash" aria-labelledby="cl-trash-h" ${d.trash.length ? '' : 'disabled'}>
+      <span><label for="cl-trash" id="cl-trash-h"><strong>${t('cl.trash')}</strong></label><span class="hint">${t('cl.trashHint')}</span>
+        ${d.trash.length ? `<select class="lang" id="cl-age" aria-label="${t('cl.trash')}">
+          <option value="30">${t('cl.trashOlder', { n: 30 })}</option><option value="7">${t('cl.trashOlder', { n: 7 })}</option><option value="0">${t('cl.trashAll')}</option></select>` : ''}
+        <span class="cl-size" id="cl-trash-size">${t('cl.nothing')}</span>
+        <ul class="cl-list" id="cl-trash-list"></ul></span></div>
+    <p class="hint" style="margin:0">${t('cl.safe')}</p>`;
+  foot.innerHTML = `<button type="button" class="btn" id="cl-close">${t('cl.close')}</button><button type="button" class="btn danger" id="cl-run"></button>`;
+  document.getElementById('cl-close').addEventListener('click', closeDialog);
+  const run = document.getElementById('cl-run');
+  const box = (k) => document.getElementById(`cl-${k}`);
+
+  const chosenTrash = () => {
+    const days = Number(document.getElementById('cl-age')?.value || 0);
+    // A folder without a date in its name is only in "everything".
+    return d.trash.filter((f) => !days || (f.at && Date.now() - Date.parse(f.at) > days * 86400e3));
+  };
+  const total = (list) => list.reduce((n, f) => n + (f.size || 0), 0);
+  const draw = () => {
+    if (d.trash.length) {
+      const list = chosenTrash();
+      const unknown = list.some((f) => f.size === null);
+      document.getElementById('cl-trash-size').textContent = !list.length ? t('cl.nothing')
+        : t('cl.count', { n: list.length, size: unknown ? t('cl.unknown') : fmtBytes(total(list)) });
+      document.getElementById('cl-trash-list').innerHTML = list.map((f) => `<li>${esc(f.name)}${f.size === null ? '' : ` · ${fmtBytes(f.size)}`}</li>`).join('');
+      box('trash').disabled = !list.length;
+      if (!list.length) box('trash').checked = false;
+    }
+    const size = ['images', 'cache', 'temp'].reduce((n, k) => n + (box(k).checked ? d[k].size : 0), 0) + (box('trash').checked ? total(chosenTrash()) : 0);
+    run.textContent = size ? t('cl.runSize', { size: fmtBytes(size) }) : t('cl.run');
+    run.disabled = !['images', 'cache', 'temp', 'trash'].some((k) => box(k).checked);
+  };
+  body.addEventListener('change', draw);
+  draw();
+
+  run.addEventListener('click', async () => {
+    const trash = box('trash').checked ? chosenTrash().map((f) => f.name) : [];
+    if (trash.length && !confirm(t('cl.trashConfirm', { list: trash.join('\n') }))) return;
+    const req = { images: box('images').checked, cache: box('cache').checked, temp: box('temp').checked, trash };
+    foot.innerHTML = '';
+    x.disabled = true;
+    body.innerHTML = `<p class="hint" id="cl-state" role="status">${t('cl.working')}</p><pre class="terminal" id="cl-log"></pre>`;
+    const log = document.getElementById('cl-log');
+    const add = (s) => { log.textContent += s; log.scrollTop = log.scrollHeight; };
+    let code = 1;
+    try { code = await stream('POST', '/api/cleanup', add, undefined, req); } catch (err) { add(`${err.message}\n`); }
+    if (!dlg.isConnected) return;
+    document.getElementById('cl-state').textContent = t(code === 0 ? 'dash.evOk' : 'dash.evFailed');
+    x.disabled = false;
+    foot.innerHTML = `<button type="button" class="btn primary" id="cl-close">${t('cl.close')}</button>`;
+    const close = document.getElementById('cl-close');
+    close.addEventListener('click', closeDialog);
+    close.focus();
   });
 }
 

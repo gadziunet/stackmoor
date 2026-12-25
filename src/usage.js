@@ -100,7 +100,7 @@ export function sizesByStack(df, containers, folders) {
 }
 
 /** Size of a folder in bytes; stays on its own disk and gives way to everything else. */
-function folderSize(dir) {
+export function folderSize(dir) {
   return new Promise((resolve) => {
     let out = '';
     const child = spawn('nice', ['-n', '19', 'du', '-skx', dir], { stdio: ['ignore', 'pipe', 'ignore'] });

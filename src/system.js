@@ -286,5 +286,5 @@ export function createSystem({ db, stacks, updates, backups, autoUpdate, getSett
     return info({ fresh: true });
   }
 
-  return { info, reboot, saveSchedule, setPatches, setAutoReboot, startMonitor, afterBoot, saveRunning, checkRebootRequired, isRebooting: () => rebooting };
+  return { info, hostRun, reboot, saveSchedule, setPatches, setAutoReboot, startMonitor, afterBoot, saveRunning, checkRebootRequired, isRebooting: () => rebooting };
 }
