@@ -51,13 +51,19 @@ function setup() {
   const pg = fakePangolin();
   const docker = [];
   const overrides = [];
+  const reloads = { n: 0 };
+  const localDomain = { value: 'home.example.com' };
   const p = createPangolin({
     db, stacksDir: dir, fetchFn: pg.fetchFn,
     run: async (args) => { docker.push(args.join(' ')); return { code: 0, stdout: 'running', output: '' }; },
     stacks: { assertName: () => {}, config: async () => ({ services: { app: {} } }) },
-    domains: { ensureNetwork: async () => {}, writeOverride: async (s) => overrides.push(s), upstreamFor: async (stack, svc, port) => `${stack}-${svc}-1:${port}` },
+    domains: {
+      ensureNetwork: async () => {}, writeOverride: async (s) => overrides.push(s), upstreamFor: async (stack, svc, port) => `${stack}-${svc}-1:${port}`,
+      reloadConfig: async () => { reloads.n += 1; return true; }, publicConfig: () => ({ domain: localDomain.value }),
+    },
+    proxies: { all: () => [{ id: 3, name: 'Proxmox', subdomain: 'pve', port: 8006 }] },
   });
-  return { db, dir, pg, docker, overrides, p };
+  return { db, dir, pg, docker, overrides, p, reloads, localDomain };
 }
 
 test('connection settings from the form', () => {
@@ -144,4 +150,47 @@ test('when the stack cannot be prepared, nothing is left behind – here or in P
   await assert.rejects(p.addRoute('immich', { service: 'app', port: 2283, domainId: 'd1', subdomain: 'photos' }), /compose config failed/);
   assert.deepEqual(p.routes(), []);
   assert.ok(pg.calls.some((c) => c.route === 'DELETE /resource/7'));
+});
+
+test('a proxy gets a public address through Caddy\'s tunnel port, next to its local one', async () => {
+  const { p, pg, reloads, overrides } = setup();
+  await p.saveConfig({ endpoint: 'https://pangolin.example.com', apiUrl: 'https://api.example.com/v1', orgId: 'home', apiKey: 'key.secret' });
+  await p.connect();
+  await assert.rejects(p.addProxyRoute(99, { domainId: 'd1', subdomain: 'pve' }), { key: 'proxy.notFound' });
+  const r = await p.addProxyRoute(3, { domainId: 'd1', subdomain: 'pve' });
+  assert.equal(r.kind, 'proxy');
+  assert.equal(r.proxyId, 3);
+  assert.equal(r.fullDomain, 'pve.example.com');
+  assert.equal(r.sso, true);
+  assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'stackmoor-caddy', port: 8081, method: 'http', enabled: true });
+  assert.deepEqual(pg.calls.find((c) => c.route === 'POST /resource/7/roles').body, { roleIds: [2] });
+  assert.equal(reloads.n, 1);
+  assert.deepEqual(overrides, []); // no stack is touched
+  assert.deepEqual(p.proxyRoutes(3).map((x) => x.fullDomain), ['pve.example.com']);
+  assert.deepEqual(p.routes('pve'), []); // not mixed with stacks
+  await p.removeProxy(3);
+  assert.deepEqual(p.proxyRoutes(3), []);
+  assert.ok(pg.calls.some((c) => c.route === 'DELETE /resource/7'));
+  assert.equal(reloads.n, 2);
+});
+
+test('the panel: one public address, Pangolin login always on, needs the local domain', async () => {
+  const { p, pg, reloads, localDomain } = setup();
+  await p.saveConfig({ endpoint: 'https://pangolin.example.com', apiUrl: 'https://api.example.com/v1', orgId: 'home', apiKey: 'key.secret' });
+  await assert.rejects(p.addPanelRoute({ domainId: 'd1', subdomain: 'admin' }), { key: 'pg.notConnected' });
+  await p.connect();
+  localDomain.value = '';
+  await assert.rejects(p.addPanelRoute({ domainId: 'd1', subdomain: 'admin' }), { key: 'pg.needsDomain' });
+  localDomain.value = 'home.example.com';
+  const r = await p.addPanelRoute({ domainId: 'd1', subdomain: 'admin', sso: false });
+  assert.equal(r.kind, 'panel');
+  assert.equal(r.sso, true);
+  assert.ok(!pg.calls.some((c) => c.route === 'POST /resource/7')); // login never turned off
+  assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'stackmoor-caddy', port: 8081, method: 'http', enabled: true });
+  assert.equal(p.panelRoute().fullDomain, 'admin.example.com');
+  await assert.rejects(p.addPanelRoute({ domainId: 'd1', subdomain: 'other' }), { key: 'pg.panelExists' });
+  await assert.rejects(p.setSso(r.id, false), { key: 'pg.panelSso' });
+  await p.disconnect();
+  assert.equal(p.panelRoute(), null);
+  assert.ok(reloads.n >= 2); // Caddy forgets the address again
 });

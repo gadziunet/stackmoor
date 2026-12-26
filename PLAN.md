@@ -17,6 +17,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Zrobione
 
+- Pangolin: adresy publiczne także dla proxy (również już działających) i dla samego panelu (logowanie Pangolina zawsze włączone), przez port tunelu w Caddy; adres lokalny zostaje bez zmian (2026-12-26, czeka na wydanie)
 - Pangolin: rola Member dodawana sama do nowych adresów publicznych, nowe uprawnienia klucza API w podpowiedzi i dokumentacji (0.17.0, 2026-12-26)
 - Zakładka „Zasoby”: CPU, RAM, miejsce na dysku i rozmiar aplikacji oraz „Zwolnij miejsce” (stare obrazy, pamięć budowania, pliki tymczasowe, kosz) (0.16.0, 2026-12-25)
 - Node 22 → 26 (LTS) w `Dockerfile` i w testach na GitHubie (0.15.1, 2026-12-25)

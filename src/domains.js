@@ -69,7 +69,10 @@ export const NETWORK = 'stackmoor';
 // Caddy and the panel only. Apps sit on NETWORK with Caddy, so they can't reach the panel directly
 // (like a guest network that can't open the router's admin page). Internal: no way out from here.
 export const ADMIN_NETWORK = 'stackmoor-admin';
-const CADDY = 'stackmoor-caddy';
+export const CADDY = 'stackmoor-caddy';
+// Caddy's port for Pangolin's tunnel (Newt): plain http on the shared network only, never published.
+// Pangolin already handled https and its login; Caddy sends the address on to the panel or a proxy.
+export const TUNNEL_PORT = 8081;
 
 /**
  * Docker commands that put the panel and Caddy on the right networks, in a safe order:
@@ -485,6 +488,36 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
     } catch { return []; } // a database from before proxies existed
   }
 
+  function tunnelRows() {
+    try {
+      return db.prepare("SELECT kind, proxy_id, full_domain FROM pangolin_routes WHERE kind != 'stack' ORDER BY full_domain").all();
+    } catch { return []; } // a database from before these existed
+  }
+
+  /** Routes for Pangolin's public addresses of the panel and of proxies (see TUNNEL_PORT). */
+  function tunnelRoutes(s, panelDial) {
+    const proxies = new Map(proxyRows().map((x) => [x.id, x]));
+    const out = [];
+    for (const t of tunnelRows()) {
+      if (t.kind === 'panel' && panelDial) {
+        out.push({
+          match: [{ host: [t.full_domain] }],
+          handle: [{
+            handler: 'reverse_proxy',
+            upstreams: [{ dial: panelDial }],
+            // The visitor used https (to Pangolin): the panel sets secure cookies as through the local address.
+            headers: { request: { set: { 'X-Forwarded-Proto': ['https'] } } },
+            transport: { protocol: 'http', dial_timeout: DIAL_TIMEOUT },
+          }],
+          terminal: true,
+        });
+      } else if (t.kind === 'proxy' && proxies.has(t.proxy_id)) {
+        out.push({ ...proxyRoute(proxies.get(t.proxy_id), s.domain), match: [{ host: [t.full_domain] }] });
+      }
+    }
+    return out;
+  }
+
   async function buildConfig() {
     const s = getSettings();
     const hostRoutes = [];
@@ -493,13 +526,10 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
       try { cfg = await stacks.config(r.stack); } catch { continue; }
       hostRoutes.push({ host: `${r.subdomain}.${s.domain}`, dial: upstream(r.stack, r, cfg) });
     }
-    if (s.panelSubdomain) {
-      const self = await selfContainer();
-      hostRoutes.push({
-        host: `${s.panelSubdomain}.${s.domain}`,
-        dial: self ? `${self}:${panelPort}` : `host.docker.internal:${panelPort}`,
-      });
-    }
+    const self = await selfContainer();
+    const panelDial = self ? `${self}:${panelPort}` : `host.docker.internal:${panelPort}`;
+    if (s.panelSubdomain) hostRoutes.push({ host: `${s.panelSubdomain}.${s.domain}`, dial: panelDial });
+    const tunnel = tunnelRoutes(s, panelDial);
 
     const issuer = s.dnsProvider === 'internal'
       ? { module: 'internal' }
@@ -554,6 +584,9 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
                 proxyRows().map((x) => `${x.subdomain}.${s.domain}`),
               ),
             },
+            ...(tunnel.length ? {
+              tunnel: { listen: [`:${TUNNEL_PORT}`], automatic_https: { disable: true }, routes: tunnel },
+            } : {}),
           },
         },
         // One wildcard certificate covers every app: Caddy skips per-host certificates

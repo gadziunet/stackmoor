@@ -83,6 +83,11 @@ const MIGRATIONS = [
   CREATE INDEX pangolin_routes_stack ON pangolin_routes(stack);
   CREATE UNIQUE INDEX pangolin_routes_domain ON pangolin_routes(full_domain);
   `,
+  // Public addresses also for proxies and the panel itself (kind: stack, proxy or panel).
+  `
+  ALTER TABLE pangolin_routes ADD COLUMN kind TEXT NOT NULL DEFAULT 'stack';
+  ALTER TABLE pangolin_routes ADD COLUMN proxy_id INTEGER;
+  `,
 ];
 
 export const DEFAULT_SETTINGS = {

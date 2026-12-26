@@ -1057,8 +1057,10 @@ async function renderProxyForm(id) {
         </ol>
         <p class="hint">${t('px.afterNote')}</p>
       </aside>
-    </div>`}`;
+    </div>
+    ${cur ? '<div id="pub-box"></div>' : ''}`}`;
   if (!d.domain) return;
+  if (cur) publicCard(document.getElementById('pub-box'), { kind: 'proxy', id: cur.id, defaultSub: cur.subdomain });
   const val = (x) => document.getElementById(x).value;
   const body = () => ({
     name: val('px-name'), subdomain: val('px-sub'), scheme: val('px-scheme'), host: val('px-host'), port: Number(val('px-port')),
@@ -1562,7 +1564,7 @@ async function renderStack(name) {
       if (!info.domain) {
         tab.innerHTML = `<div class="card"><p class="hint">${t('route.noDomain')}</p>
           <a class="btn" href="#/domains">${t('route.goSettings')}</a></div><div id="pub-box"></div>`;
-        publicCard(document.getElementById('pub-box'), name, info.services || []);
+        publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [] });
         return;
       }
       let rows = info.routes.length ? info.routes.map((r) => ({ ...r })) : [];
@@ -1593,7 +1595,7 @@ async function renderStack(name) {
           ${info.routes.length ? `<div class="card"><h2>${t('route.open')}</h2><ul class="link-list">${info.routes.map((r) =>
             `<li><a href="https://${esc(r.subdomain)}.${esc(info.domain)}" target="_blank" rel="noopener">https://${esc(r.subdomain)}.${esc(info.domain)}</a></li>`).join('')}</ul></div>` : ''}
           <div id="pub-box"></div>`;
-        publicCard(document.getElementById('pub-box'), name, info.services || []);
+        publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [] });
         const read = () => {
           rows = [...tab.querySelectorAll('.route-row')].map((el) => ({
             subdomain: el.querySelector('.r-sub').value.trim().toLowerCase(),
@@ -2011,10 +2013,12 @@ async function settingsPangolin(body, extra = {}) {
   const list = !d.routes?.length ? '' : `
     <div class="card" style="padding:6px 8px; overflow-x:auto">
       <h2 style="margin:10px 12px 4px">${t('pg.addresses')}</h2>
-      <table><thead><tr><th>${t('pg.address')}</th><th>${t('au.stack')}</th><th>${t('pg.login')}</th><th></th></tr></thead>
+      <table><thead><tr><th>${t('pg.address')}</th><th>${t('pg.what')}</th><th>${t('pg.login')}</th><th></th></tr></thead>
       <tbody>${d.routes.map((r) => `<tr>
         <td><a href="https://${esc(r.fullDomain)}" target="_blank" rel="noopener">${esc(r.fullDomain)}</a></td>
-        <td><a href="#/stack/${esc(r.stack)}">${esc(r.stack)}</a> <span class="hint">${esc(r.service)}:${esc(r.port)}</span></td>
+        <td>${r.kind === 'panel' ? t('pg.panel.what')
+    : r.kind === 'proxy' ? `<a href="#/proxy/${esc(r.proxyId)}">${esc(r.proxyName || '?')}</a> <span class="hint">${t('pg.px.what')}</span>`
+      : `<a href="#/stack/${esc(r.stack)}">${esc(r.stack)}</a> <span class="hint">${esc(r.service)}:${esc(r.port)}</span>`}</td>
         <td>${r.sso ? `<span class="tag">${t('pg.ssoOn')}</span>` : `<span class="tag bad">${t('pg.ssoOff')}</span>`}</td>
         <td><button type="button" class="btn small danger pg-del" data-id="${r.id}">${t('nt.delete')}</button></td></tr>`).join('')}</tbody></table>
       <div id="pg-list-out"></div>
@@ -2035,7 +2039,9 @@ async function settingsPangolin(body, extra = {}) {
       <button class="btn primary">${t('pg.saveCheck')}</button>
     </form>
     ${siteBox}
+    ${st.connected ? '<div id="pg-panel-box"></div>' : ''}
     ${list}`;
+  if (st.connected) publicCard(document.getElementById('pg-panel-box'), { kind: 'panel', defaultSub: 'stackmoor' });
 
   document.getElementById('pg-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2086,18 +2092,26 @@ async function settingsPangolin(body, extra = {}) {
   });
 }
 
-/** The stack's Domain tab: public addresses through Pangolin. */
-async function publicCard(box, name, services) {
+/**
+ * Public addresses through Pangolin: in a stack's Domain tab (kind "stack"), in a proxy's form
+ * (kind "proxy") and for the panel itself in Network → Pangolin (kind "panel", login always on).
+ */
+async function publicCard(box, o) {
   if (!box) return;
+  const kind = o.kind || 'stack';
+  const base = kind === 'stack' ? `/api/stacks/${o.name}/public` : kind === 'proxy' ? `/api/proxies/${o.id}/public` : '/api/pangolin/panel';
+  const services = o.services || [];
+  const P = kind === 'stack' ? 'pg' : kind === 'proxy' ? 'pg.px' : 'pg.panel';
   let d;
   try {
-    d = await api('GET', `/api/stacks/${name}/public`);
+    d = await api('GET', base);
   } catch (err) {
     box.innerHTML = `<div class="card">${errorBox(err)}</div>`;
     return;
   }
   if (!box.isConnected) return;
   if (!d.connected) {
+    if (kind === 'panel') { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="card"><h2>${t('pg.publicTitle')}</h2><p class="hint" style="margin-top:-4px">${t('pg.publicOff')}</p>
       <a class="btn" href="#/network/pangolin">${t('pg.goSettings')}</a></div>`;
     return;
@@ -2105,80 +2119,87 @@ async function publicCard(box, name, services) {
   const doms = d.domains || [];
   const svcOptions = services.map((sv) => `<option value="${esc(sv.name)}">${esc(sv.name)}</option>`).join('');
   const port0 = services[0]?.ports?.[0] || '';
+  const where = (r) => (kind === 'stack' ? `<span class="hint">${esc(r.service)}:${esc(r.port)}</span>` : '');
+  // The panel has one public address at most.
+  const showForm = !(kind === 'panel' && d.routes.length);
   box.innerHTML = `
     <div class="card">
-      <h2>${t('pg.publicTitle')}</h2>
-      <p class="hint" style="margin-top:-4px">${t('pg.publicLead')}</p>
+      <h2>${t(kind === 'panel' ? 'pg.panel.title' : 'pg.publicTitle')}</h2>
+      <p class="hint" style="margin-top:-4px">${t(`${P === 'pg' ? 'pg.publicLead' : `${P}.lead`}`)}</p>
       ${d.routes.length ? `<div class="nt-list">${d.routes.map((r) => `
         <div class="nt-row" data-id="${r.id}">
-          <div class="nt-name"><a href="https://${esc(r.fullDomain)}" target="_blank" rel="noopener"><strong>https://${esc(r.fullDomain)}</strong></a><span class="hint">${esc(r.service)}:${esc(r.port)}</span></div>
-          <label class="check"><input type="checkbox" class="pub-sso" ${r.sso ? 'checked' : ''}> ${t('pg.login')}</label>
+          <div class="nt-name"><a href="https://${esc(r.fullDomain)}" target="_blank" rel="noopener"><strong>https://${esc(r.fullDomain)}</strong></a>${where(r)}</div>
+          ${kind === 'panel'
+    ? `<span class="tag">${t('pg.ssoOn')}</span>`
+    : `<label class="check"><input type="checkbox" class="pub-sso" ${r.sso ? 'checked' : ''}> ${t('pg.login')}</label>`}
           <button type="button" class="btn danger pub-del">${t('nt.delete')}</button>
         </div>`).join('')}</div>` : `<p class="hint">${t('pg.noPublic')}</p>`}
-      ${!doms.length ? `<div class="notice warn">${t('pg.noDomains')}</div>` : `
-      <form id="pub-form" class="nt-form" style="margin-top:14px">
+      ${!showForm ? '' : !doms.length ? `<div class="notice warn">${t('pg.noDomains')}</div>` : `
+      <form class="nt-form pub-form" style="margin-top:14px">
         <h3>${t('pg.addPublic')}</h3>
         <div class="route-row">
-          <div class="route-host pub-host"><input type="text" id="pub-sub" value="${esc(name)}" aria-label="${esc(t('route.subdomain'))}" autocapitalize="off">
-            <span>.</span><select id="pub-dom" class="lang">${doms.map((x) => `<option value="${esc(x.domainId)}" data-type="${esc(x.type)}">${esc(x.baseDomain)}</option>`).join('')}</select></div>
-          <select id="pub-svc" class="lang" aria-label="${esc(t('route.service'))}">${svcOptions}</select>
-          <input type="number" id="pub-port" value="${esc(port0)}" min="1" max="65535" aria-label="${esc(t('route.port'))}" placeholder="${esc(t('route.port'))}">
+          <div class="route-host pub-host"><input type="text" class="pub-sub" value="${esc(o.defaultSub ?? o.name ?? '')}" aria-label="${esc(t('route.subdomain'))}" autocapitalize="off">
+            <span>.</span><select class="lang pub-dom">${doms.map((x) => `<option value="${esc(x.domainId)}" data-type="${esc(x.type)}">${esc(x.baseDomain)}</option>`).join('')}</select></div>
+          ${kind === 'stack' ? `<select class="lang pub-svc" aria-label="${esc(t('route.service'))}">${svcOptions}</select>
+          <input type="number" class="pub-port" value="${esc(port0)}" min="1" max="65535" aria-label="${esc(t('route.port'))}" placeholder="${esc(t('route.port'))}">` : ''}
         </div>
-        <label class="check field"><input type="checkbox" id="pub-sso" checked> <span>${t('pg.ssoLabel')}</span></label>
-        <div id="pub-out"></div>
+        ${kind === 'panel'
+    ? `<p class="hint">${t('pg.panel.ssoAlways')}</p>`
+    : `<label class="check field"><input type="checkbox" class="pub-sso-new" checked> <span>${t('pg.ssoLabel')}</span></label>`}
+        <div class="pub-out"></div>
         <button class="btn primary">${t('pg.addPublicBtn')}</button>
       </form>`}
-      <div id="pub-list-out"></div>
+      <div class="pub-list-out"></div>
     </div>`;
-  const refresh = () => publicCard(box, name, services);
-  box.querySelector('#pub-svc')?.addEventListener('change', (e) => {
-    document.getElementById('pub-port').value = services.find((x) => x.name === e.target.value)?.ports?.[0] || '';
+  const $ = (sel) => box.querySelector(sel);
+  const refresh = () => publicCard(box, o);
+  $('.pub-svc')?.addEventListener('change', (e) => {
+    $('.pub-port').value = services.find((x) => x.name === e.target.value)?.ports?.[0] || '';
   });
   // A CNAME domain in Pangolin is used as it is – no subdomain.
-  const domSel = box.querySelector('#pub-dom');
+  const domSel = $('.pub-dom');
   const syncSub = () => {
     const cname = domSel.selectedOptions[0]?.dataset.type === 'cname';
-    const sub = document.getElementById('pub-sub');
+    const sub = $('.pub-sub');
     sub.disabled = cname;
     sub.nextElementSibling.hidden = cname;
   };
   domSel?.addEventListener('change', syncSub);
   if (domSel) syncSub();
-  box.querySelector('#pub-form')?.addEventListener('submit', async (e) => {
+  $('.pub-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const sso = document.getElementById('pub-sso').checked;
+    const sso = kind === 'panel' ? true : $('.pub-sso-new').checked;
     if (!sso && !confirm(t('pg.ssoOffConfirm'))) return;
     const btn = e.target.querySelector('.btn.primary');
     btn.disabled = true;
     try {
-      await api('POST', `/api/stacks/${name}/public`, {
-        subdomain: document.getElementById('pub-sub').disabled ? '' : document.getElementById('pub-sub').value,
+      await api('POST', base, {
+        subdomain: $('.pub-sub').disabled ? '' : $('.pub-sub').value,
         domainId: domSel.value,
-        service: document.getElementById('pub-svc').value,
-        port: Number(document.getElementById('pub-port').value),
+        ...(kind === 'stack' ? { service: $('.pub-svc').value, port: Number($('.pub-port').value) } : {}),
         sso,
       });
       toast(t('pg.added'));
       refresh();
     } catch (err) {
-      document.getElementById('pub-out').innerHTML = errorBox(err);
+      $('.pub-out').innerHTML = errorBox(err);
       btn.disabled = false;
     }
   });
   box.querySelectorAll('.nt-row[data-id]').forEach((row) => {
     const id = row.dataset.id;
-    row.querySelector('.pub-sso').addEventListener('change', async (e) => {
+    row.querySelector('.pub-sso')?.addEventListener('change', async (e) => {
       if (!e.target.checked && !confirm(t('pg.ssoOffConfirm'))) { e.target.checked = true; return; }
       try { await api('PUT', `/api/pangolin/routes/${id}`, { sso: e.target.checked }); toast(t('set.saved')); } catch (err) {
         e.target.checked = !e.target.checked;
-        document.getElementById('pub-list-out').innerHTML = errorBox(err);
+        $('.pub-list-out').innerHTML = errorBox(err);
       }
     });
     row.querySelector('.pub-del').addEventListener('click', async (e) => {
       if (!confirm(t('pg.deleteConfirm'))) return;
       e.target.disabled = true;
       try { await api('DELETE', `/api/pangolin/routes/${id}`); refresh(); } catch (err) {
-        document.getElementById('pub-list-out').innerHTML = errorBox(err);
+        $('.pub-list-out').innerHTML = errorBox(err);
         e.target.disabled = false;
       }
     });

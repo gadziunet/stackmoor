@@ -67,7 +67,8 @@ domains.vpn.servicesFor = vpn.servicesFor;
 stacks.hooks.beforeUp = vpn.beforeUp;
 stacks.hooks.afterUp = vpn.afterUp;
 vpn.syncImages().catch(() => {}).finally(() => vpn.startMonitor());
-const pangolin = createPangolin({ db, stacksDir: config.stacksDir, stacks, domains });
+// proxies is created below; Pangolin only asks for it later, when an address is added.
+const pangolin = createPangolin({ db, stacksDir: config.stacksDir, stacks, domains, proxies: { all: () => proxies.all() } });
 domains.pangolin.servicesFor = pangolin.servicesFor;
 setTimeout(() => pangolin.startAll().catch(() => {}), 10e3).unref();
 const proxies = createProxies({
@@ -431,6 +432,7 @@ app.post('/api/proxies', wrap(async (req, res) => res.status(201).json(await pro
 app.put('/api/proxies/:id', wrap(async (req, res) => res.json(await proxies.save(req.body || {}, Number(req.params.id)))));
 app.delete('/api/proxies/:id', wrap(async (req, res) => {
   await proxies.remove(Number(req.params.id));
+  await pangolin.removeProxy(Number(req.params.id)).catch(() => {});
   res.json({ ok: true });
 }));
 // "Check connection" in the form: only the target is needed.
@@ -552,7 +554,8 @@ app.post('/api/system/patches', streamJob((req, write) => system.setPatches(Bool
 const pangolinState = async () => {
   const cfg = pangolin.publicConfig();
   const st = cfg.configured ? await pangolin.status() : { configured: false };
-  return { config: cfg, status: st, routes: pangolin.routes() };
+  const names = new Map(proxies.all().map((x) => [x.id, x.name]));
+  return { config: cfg, status: st, routes: pangolin.routes().map((r) => (r.kind === 'proxy' ? { ...r, proxyName: names.get(r.proxyId) || null } : r)) };
 };
 app.get('/api/pangolin', wrap(async (_req, res) => res.json(await pangolinState())));
 app.put('/api/pangolin', wrap(async (req, res) => { const r = await pangolin.saveConfig(req.body || {}); res.json({ ...(await pangolinState()), domains: r.domains }); }));
@@ -566,6 +569,16 @@ app.get('/api/stacks/:name/public', wrap(async (req, res) => {
   res.json({ connected, routes: pangolin.routes(req.params.name), domains: doms });
 }));
 app.post('/api/stacks/:name/public', wrap(async (req, res) => res.json(await pangolin.addRoute(req.params.name, req.body || {}))));
+// The same for proxies and for the panel itself (both through Caddy's tunnel port).
+const publicFor = async (routes) => {
+  const connected = pangolin.configured();
+  const doms = connected ? await pangolin.listDomains().catch(() => null) : null;
+  return { connected, routes, domains: doms };
+};
+app.get('/api/proxies/:id/public', wrap(async (req, res) => res.json(await publicFor(pangolin.proxyRoutes(Number(req.params.id))))));
+app.post('/api/proxies/:id/public', wrap(async (req, res) => res.json(await pangolin.addProxyRoute(Number(req.params.id), req.body || {}))));
+app.get('/api/pangolin/panel', wrap(async (_req, res) => { const p = pangolin.panelRoute(); res.json(await publicFor(p ? [p] : [])); }));
+app.post('/api/pangolin/panel', wrap(async (req, res) => res.json(await pangolin.addPanelRoute(req.body || {}))));
 app.put('/api/pangolin/routes/:id', wrap(async (req, res) => res.json(await pangolin.setSso(Number(req.params.id), req.body?.sso))));
 app.delete('/api/pangolin/routes/:id', wrap(async (req, res) => { await pangolin.removeRoute(Number(req.params.id)); res.json({ ok: true }); }));
 

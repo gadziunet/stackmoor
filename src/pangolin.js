@@ -13,7 +13,7 @@ import { docker } from './docker.js';
 import { getState, setState } from './db.js';
 import { UserError } from './errors.js';
 import { encrypt, decrypt, mask } from './secrets.js';
-import { NETWORK } from './domains.js';
+import { NETWORK, CADDY, TUNNEL_PORT } from './domains.js';
 
 export const NEWT = 'stackmoor-newt';
 export const NEWT_IMAGE = process.env.STACKMOOR_NEWT_IMAGE || 'fosrl/newt:latest';
@@ -66,7 +66,7 @@ export function pangolinApi({ apiUrl, apiKey }, fetchFn = fetch) {
 /** The address Pangolin gives a resource: subdomain + base domain (or the base domain itself). */
 export const fullDomainOf = (subdomain, domain) => (subdomain ? `${subdomain}.${domain.baseDomain}` : domain.baseDomain);
 
-export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch, run = docker }) {
+export function createPangolin({ db, stacksDir, stacks, domains, proxies = null, fetchFn = fetch, run = docker }) {
   const dir = path.join(stacksDir, '.stackmoor', 'newt');
 
   // ---------- settings ----------
@@ -168,7 +168,8 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
     const c = config();
     if (!c) return;
     const gone = (err) => { if (err.vars?.status !== 404) throw err; };
-    const affected = [...new Set(db.prepare('SELECT stack FROM pangolin_routes').all().map((r) => r.stack))];
+    const affected = [...new Set(db.prepare("SELECT stack FROM pangolin_routes WHERE kind = 'stack'").all().map((r) => r.stack))];
+    const tunnelled = Boolean(db.prepare("SELECT 1 FROM pangolin_routes WHERE kind != 'stack'").get());
     // Resources first, one by one: Pangolin's "deleteResources" option needs a logged-in
     // user and is refused for API keys.
     for (const r of db.prepare('SELECT * FROM pangolin_routes').all()) {
@@ -179,6 +180,7 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
     if (fs.existsSync(composeFile())) await run([...composeArgs(), 'down']);
     db.prepare('DELETE FROM pangolin_routes').run();
     for (const s of affected) await domains.writeOverride(s).catch(() => {});
+    if (tunnelled) await domains.reloadConfig().catch(() => {});
     setState(db, 'pangolin.config', null);
   }
 
@@ -212,12 +214,14 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
   // ---------- public addresses ----------
 
   const fromRow = (r) => ({
-    id: r.id, stack: r.stack, service: r.service, port: r.port, domainId: r.domain_id,
-    subdomain: r.subdomain, fullDomain: r.full_domain, sso: Boolean(r.sso), resourceId: r.resource_id,
+    id: r.id, kind: r.kind || 'stack', stack: r.stack, service: r.service, port: r.port, proxyId: r.proxy_id ?? null,
+    domainId: r.domain_id, subdomain: r.subdomain, fullDomain: r.full_domain, sso: Boolean(r.sso), resourceId: r.resource_id,
   });
   const routes = (stack) => (stack
-    ? db.prepare('SELECT * FROM pangolin_routes WHERE stack = ? ORDER BY full_domain').all(stack)
+    ? db.prepare("SELECT * FROM pangolin_routes WHERE kind = 'stack' AND stack = ? ORDER BY full_domain").all(stack)
     : db.prepare('SELECT * FROM pangolin_routes ORDER BY full_domain').all()).map(fromRow);
+  const proxyRoutes = (proxyId) => db.prepare("SELECT * FROM pangolin_routes WHERE kind = 'proxy' AND proxy_id = ? ORDER BY full_domain").all(proxyId).map(fromRow);
+  const panelRoute = () => { const r = db.prepare("SELECT * FROM pangolin_routes WHERE kind = 'panel'").get(); return r ? fromRow(r) : null; };
   const servicesFor = (stack) => [...new Set(routes(stack).map((r) => r.service))];
 
   /** Connects a running service to the shared network now (the override does it on the next start). */
@@ -236,29 +240,28 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
     await call('POST', `/resource/${resourceId}/roles`, { roleIds: [member.roleId] });
   }
 
-  async function addRoute(stack, body = {}) {
-    const c = config();
-    if (!c?.siteId) throw new UserError('pg.notConnected');
-    stacks.assertName(stack);
-    const service = str(body.service);
-    const port = Number(body.port);
+  /** Checks the address part of the form: subdomain and a domain from Pangolin. */
+  async function cleanAddress(c, body) {
     const subdomain = str(body.subdomain).toLowerCase() || null;
-    const sso = body.sso !== false;
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(service)) throw new UserError('dns.badService', { service });
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UserError('dns.badPort');
     if (subdomain && !SUB_RE.test(subdomain)) throw new UserError('dns.badSubdomain', { sub: subdomain });
     const domain = (await listDomains(c)).find((d) => d.domainId === str(body.domainId));
     if (!domain) throw new UserError('pg.badDomain');
     if (domain.type === 'cname' && subdomain) throw new UserError('pg.cnameNoSub', { domain: domain.baseDomain });
-    const fullDomain = fullDomainOf(domain.type === 'cname' ? null : subdomain, domain);
+    const sub = domain.type === 'cname' ? null : subdomain;
+    const fullDomain = fullDomainOf(sub, domain);
     if (db.prepare('SELECT 1 FROM pangolin_routes WHERE full_domain = ?').get(fullDomain)) throw new UserError('pg.taken', { address: fullDomain });
+    return { subdomain: sub, domain, fullDomain };
+  }
 
-    const target = await domains.upstreamFor(stack, service, port);
-    const [ip, tport] = [target.slice(0, target.lastIndexOf(':')), Number(target.slice(target.lastIndexOf(':') + 1))];
+  /**
+   * Creates the resource + target in Pangolin and the row here. finish() runs after the row is
+   * saved (override, Caddy); when anything fails, nothing is left behind – here or in Pangolin.
+   */
+  async function createRoute(c, { name, address, sso, ip, port, row, finish }) {
     const call = api(c);
     // http + protocol: understood by older Pangolin versions too (newer ones read them as mode "http").
     const res = await call('PUT', `/org/${encodeURIComponent(c.orgId)}/resource`, {
-      name: `${stack} · ${service}`, subdomain: domain.type === 'cname' ? null : subdomain, domainId: domain.domainId, http: true, protocol: 'tcp',
+      name, subdomain: address.subdomain, domainId: address.domain.domainId, http: true, protocol: 'tcp',
     });
     const resourceId = res.resourceId;
     let rowId = null;
@@ -267,24 +270,80 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
       if (!sso) await call('POST', `/resource/${resourceId}`, { sso: false });
       // Pangolin gives new resources only the Admin role; add Member so other users get in too.
       await addMemberRole(call, c, resourceId).catch(() => {});
-      const tg = await call('PUT', `/resource/${resourceId}/target`, { siteId: c.siteId, ip, port: tport, method: 'http', enabled: true });
-      const row = db.prepare(`INSERT INTO pangolin_routes(stack, service, port, domain_id, subdomain, full_domain, sso, resource_id, target_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(stack, service, port, domain.domainId, subdomain, res.fullDomain || fullDomain, sso ? 1 : 0, resourceId, tg?.targetId ?? null);
-      rowId = row.lastInsertRowid;
-      await domains.writeOverride(stack);
-      await joinNetwork(stack, service).catch(() => {});
+      const tg = await call('PUT', `/resource/${resourceId}/target`, { siteId: c.siteId, ip, port, method: 'http', enabled: true });
+      rowId = db.prepare(`INSERT INTO pangolin_routes(kind, stack, service, port, proxy_id, domain_id, subdomain, full_domain, sso, resource_id, target_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.kind, row.stack || '', row.service || '', row.port, row.proxyId ?? null,
+        address.domain.domainId, address.subdomain, res.fullDomain || address.fullDomain, sso ? 1 : 0, resourceId, tg?.targetId ?? null).lastInsertRowid;
+      await finish();
       return fromRow(db.prepare('SELECT * FROM pangolin_routes WHERE id = ?').get(rowId));
     } catch (err) {
-      // Don't leave half an address behind – neither in Pangolin nor here.
       if (rowId) db.prepare('DELETE FROM pangolin_routes WHERE id = ?').run(rowId);
       await call('DELETE', `/resource/${resourceId}`).catch(() => {});
+      if (rowId && row.kind !== 'stack') await domains.reloadConfig().catch(() => {});
       throw err;
     }
+  }
+
+  const connected = () => {
+    const c = config();
+    if (!c?.siteId) throw new UserError('pg.notConnected');
+    return c;
+  };
+
+  async function addRoute(stack, body = {}) {
+    const c = connected();
+    stacks.assertName(stack);
+    const service = str(body.service);
+    const port = Number(body.port);
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(service)) throw new UserError('dns.badService', { service });
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UserError('dns.badPort');
+    const address = await cleanAddress(c, body);
+    const target = await domains.upstreamFor(stack, service, port);
+    const [ip, tport] = [target.slice(0, target.lastIndexOf(':')), Number(target.slice(target.lastIndexOf(':') + 1))];
+    return createRoute(c, {
+      name: `${stack} · ${service}`, address, sso: body.sso !== false, ip, port: tport,
+      row: { kind: 'stack', stack, service, port },
+      finish: async () => {
+        await domains.writeOverride(stack);
+        await joinNetwork(stack, service).catch(() => {});
+      },
+    });
+  }
+
+  // Proxies and the panel go through Caddy's tunnel port: Caddy already knows how to reach
+  // them (TLS of the device, Host header, the panel's lock) – Newt only has to reach Caddy.
+
+  /** A public address for a proxy (a server or device outside Stackmoor). */
+  async function addProxyRoute(proxyId, body = {}) {
+    const c = connected();
+    const p = proxies?.all().find((x) => x.id === proxyId);
+    if (!p) throw new UserError('proxy.notFound');
+    const address = await cleanAddress(c, body);
+    return createRoute(c, {
+      name: `${p.name} · proxy`, address, sso: body.sso !== false, ip: CADDY, port: TUNNEL_PORT,
+      row: { kind: 'proxy', proxyId, port: p.port },
+      finish: () => domains.reloadConfig(),
+    });
+  }
+
+  /** A public address for the panel. Pangolin's login always stays on in front of it. */
+  async function addPanelRoute(body = {}) {
+    const c = connected();
+    if (panelRoute()) throw new UserError('pg.panelExists');
+    // The address goes through Caddy, which runs only with a local domain.
+    if (!domains.publicConfig().domain) throw new UserError('pg.needsDomain');
+    const address = await cleanAddress(c, body);
+    return createRoute(c, {
+      name: 'Stackmoor · panel', address, sso: true, ip: CADDY, port: TUNNEL_PORT,
+      row: { kind: 'panel', port: TUNNEL_PORT },
+      finish: () => domains.reloadConfig(),
+    });
   }
 
   async function setSso(id, sso) {
     const r = db.prepare('SELECT * FROM pangolin_routes WHERE id = ?').get(id);
     if (!r) throw new UserError('pg.routeNotFound');
+    if (r.kind === 'panel' && !sso) throw new UserError('pg.panelSso');
     await api()('POST', `/resource/${r.resource_id}`, { sso: Boolean(sso) });
     db.prepare('UPDATE pangolin_routes SET sso = ? WHERE id = ?').run(sso ? 1 : 0, id);
     return fromRow({ ...r, sso: sso ? 1 : 0 });
@@ -297,7 +356,13 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
       if (err.vars?.status !== 404) throw err; // already gone in Pangolin – fine
     });
     db.prepare('DELETE FROM pangolin_routes WHERE id = ?').run(id);
-    await domains.writeOverride(r.stack).catch(() => {});
+    if ((r.kind || 'stack') === 'stack') await domains.writeOverride(r.stack).catch(() => {});
+    else await domains.reloadConfig().catch(() => {});
+  }
+
+  /** A proxy was deleted: its public addresses go too. */
+  async function removeProxy(proxyId) {
+    for (const r of proxyRoutes(proxyId)) await removeRoute(r.id).catch(() => {});
   }
 
   /** A stack was deleted: its public addresses go too. */
@@ -309,5 +374,6 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
   return {
     publicConfig, saveConfig, listDomains, connect, disconnect, status, startAll,
     routes, servicesFor, addRoute, setSso, removeRoute, removeStack, configured: () => Boolean(config()?.siteId),
+    proxyRoutes, panelRoute, addProxyRoute, addPanelRoute, removeProxy,
   };
 }
