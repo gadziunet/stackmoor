@@ -9,6 +9,8 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Do zrobienia
 
+- Bezpieczeństwo: poprawki średnie S1–S8 z przeglądu (zarezerwowane nazwy stacków, symlinki przy zapisie, port tunelu Caddy dostępny z sieci aplikacji, limit logowań przez Pangolina, uprawnienia bazy i sesje, akcje przerywane zamknięciem strony, limit pamięci logów, adres nasłuchu panelu) – szczegóły w [docs/security-26-12-2026.md](docs/security-26-12-2026.md) (dodano 2026-12-26)
+- Bezpieczeństwo: poprawki drobne D1–D14 z tego samego przeglądu – szczegóły w [docs/security-26-12-2026.md](docs/security-26-12-2026.md) (dodano 2026-12-26)
 - Dalsze wzmocnienia: ściślejsze sprawdzanie konfiguracji VPN (WireGuard `.conf`) (z README, 2026-11-23)
 - Dalsze wzmocnienia: bezpieczniejszy zapis plików w folderach stacków (z README, 2026-11-23)
 - Więcej języków interfejsu (z README, 2026-11-23)
