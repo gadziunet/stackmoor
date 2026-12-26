@@ -1265,6 +1265,11 @@ async function renderStack(name) {
   let currentTab = 'compose';
   const tab = document.getElementById('tab');
   let routesInfo = null;
+  // A Pangolin address added or removed: the Open button and the Addresses card follow at once.
+  const pangolinChanged = () => api('GET', `/api/stacks/${name}/routes`).then((fresh) => {
+    routesInfo = fresh;
+    fillOpenButton(name, data.containers);
+  }).catch(() => {});
 
   // Cards next to the editor: containers, addresses and the latest backups of this stack.
   const sideCards = () => {
@@ -1574,7 +1579,7 @@ async function renderStack(name) {
       if (!info.domain) {
         tab.innerHTML = `<div class="card"><p class="hint">${t('route.noDomain')}</p>
           <a class="btn" href="#/domains">${t('route.goSettings')}</a></div><div id="pub-box"></div>`;
-        publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [] });
+        publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [], onChange: pangolinChanged });
         return;
       }
       let rows = info.routes.length ? info.routes.map((r) => ({ ...r })) : [];
@@ -1605,7 +1610,7 @@ async function renderStack(name) {
           ${info.routes.length ? `<div class="card"><h2>${t('route.open')}</h2><ul class="link-list">${info.routes.map((r) =>
             `<li><a href="https://${esc(r.subdomain)}.${esc(info.domain)}" target="_blank" rel="noopener">https://${esc(r.subdomain)}.${esc(info.domain)}</a></li>`).join('')}</ul></div>` : ''}
           <div id="pub-box"></div>`;
-        publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [] });
+        publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [], onChange: pangolinChanged });
         const read = () => {
           rows = [...tab.querySelectorAll('.route-row')].map((el) => ({
             subdomain: el.querySelector('.r-sub').value.trim().toLowerCase(),
@@ -2191,6 +2196,7 @@ async function publicCard(box, o) {
       });
       toast(t('pg.added'));
       refresh();
+      o.onChange?.();
     } catch (err) {
       $('.pub-out').innerHTML = errorBox(err);
       btn.disabled = false;
@@ -2208,7 +2214,7 @@ async function publicCard(box, o) {
     row.querySelector('.pub-del').addEventListener('click', async (e) => {
       if (!confirm(t('pg.deleteConfirm'))) return;
       e.target.disabled = true;
-      try { await api('DELETE', `/api/pangolin/routes/${id}`); refresh(); } catch (err) {
+      try { await api('DELETE', `/api/pangolin/routes/${id}`); refresh(); o.onChange?.(); } catch (err) {
         $('.pub-list-out').innerHTML = errorBox(err);
         e.target.disabled = false;
       }
