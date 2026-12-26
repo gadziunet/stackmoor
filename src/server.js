@@ -747,7 +747,11 @@ app.get('/api/stacks/:name/routes', wrap(async (req, res) => {
     hostNetwork: Boolean(def.network_mode),
   }));
   const s = getSettings(db);
-  res.json({ domain: s.domain, routes: domains.routes(req.params.name), services });
+  // Pangolin: this stack's public addresses, and whether the panel itself was opened through
+  // its Pangolin address (then local addresses don't work for the visitor).
+  const panel = pangolin.panelRoute();
+  const viaPangolin = Boolean(panel && String(req.hostname || '').toLowerCase() === String(panel.fullDomain).toLowerCase());
+  res.json({ domain: s.domain, routes: domains.routes(req.params.name), services, pangolin: { viaPangolin, addresses: pangolin.routes(req.params.name).map((r) => r.fullDomain) } });
 }));
 
 app.put('/api/stacks/:name/routes', wrap(async (req, res) => {

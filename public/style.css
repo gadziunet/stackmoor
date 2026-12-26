@@ -345,6 +345,7 @@ td code { font-size: 12px; }
 .side-card .item:last-child { border-bottom: 0; }
 .side-card .item .r { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-card .body { padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.side-card .side-label { margin: 6px 0 0; font-size: 12px; }
 .side-card .ok { color: var(--ok); font-size: 12px; }
 
 /* ---------- pages with a side menu (Network, Settings) ---------- */

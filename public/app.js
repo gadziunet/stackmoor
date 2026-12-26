@@ -1,6 +1,6 @@
 // Stackmoor UI – no framework, no build step.
 import { t, lang, setLang, LANGS } from './i18n.js';
-import { openTargets as buildTargets, setupCodeFromHash } from './links.js';
+import { openTargets as buildTargets, openChoice, pangolinTargets, setupCodeFromHash } from './links.js';
 
 const app = document.getElementById('app');
 const state = { user: null, needsSetup: false, stacks: [], refreshTimer: null, abort: null, version: '' };
@@ -1190,9 +1190,17 @@ async function fillOpenButton(name, containers) {
   const info = await api('GET', `/api/stacks/${name}/routes`).catch(() => null);
   const slot = document.getElementById('open-slot');
   if (!slot) return;
-  const urls = openTargets(info, containers);
+  const { urls, noPangolin } = openChoice(info, openTargets(info, containers));
   const label = (u) => esc(u.replace(/^https?:\/\//, ''));
-  if (!urls.length) slot.innerHTML = '';
+  if (noPangolin) {
+    // Panel opened through Pangolin, but this app has no Pangolin address: local ones won't work.
+    slot.innerHTML = `<button type="button" class="btn primary" id="open-nopg">${t('act.openApp')} ↗</button>`;
+    document.getElementById('open-nopg').addEventListener('click', () => {
+      const box = document.getElementById('notice');
+      if (!box || document.getElementById('nopg-box')) return;
+      box.insertAdjacentHTML('afterbegin', `<div class="notice warn" id="nopg-box">${t('pg.openNotConnected')}</div>`);
+    });
+  } else if (!urls.length) slot.innerHTML = '';
   else if (urls.length === 1) {
     slot.innerHTML = `<a class="btn primary" href="${esc(urls[0])}" target="_blank" rel="noopener" title="${esc(urls[0])}">${t('act.openApp')} ↗</a>`;
   } else {
@@ -1263,6 +1271,7 @@ async function renderStack(name) {
     const cts = data.containers || [];
     const urls = [...new Set([...openTargets(routesInfo, cts), ...openTargets(null, cts)])];
     const dom = state.overview?.domain;
+    const pgUrls = pangolinTargets(routesInfo);
     const hasDomainUrl = urls.some((u) => u.startsWith('https://') && dom?.domain && u.endsWith(dom.domain));
     return `
       <section class="side-card"><h2>${t('side.containers')}</h2>
@@ -1270,8 +1279,9 @@ async function renderStack(name) {
           <span class="r" title="${esc(c.image)}">${esc(c.image.replace(/^docker\.io\//, ''))}</span></div>`).join('')
         : `<div class="body hint">${t('ct.empty')}</div>`}</section>
       <section class="side-card"><h2>${t('side.addresses')}</h2>
-        <div class="body">${urls.length ? urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//, ''))} ↗</a>`).join('') : `<span class="hint">${t('side.noAddress')}</span>`}
-          ${hasDomainUrl ? `<span class="ok">${dom.certificate ? `✓ ${t('side.certOk')}` : t('dom.certWaiting')}</span>` : ''}</div></section>
+        <div class="body">${urls.length ? urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//, ''))} ↗</a>`).join('') : pgUrls.length ? '' : `<span class="hint">${t('side.noAddress')}</span>`}
+          ${hasDomainUrl ? `<span class="ok">${dom.certificate ? `✓ ${t('side.certOk')}` : t('dom.certWaiting')}</span>` : ''}
+          ${pgUrls.length ? `<span class="hint side-label">Pangolin</span>${pgUrls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//, ''))} ↗</a>`).join('')}` : ''}</div></section>
       ${state.overview?.backup?.configured ? `<section class="side-card"><h2>${t('side.backups')} <button type="button" id="side-bak-all">${t('side.all')} →</button></h2>
         <div id="side-bak"><div class="body hint">${t('stack.loading')}</div></div></section>` : ''}`;
   };

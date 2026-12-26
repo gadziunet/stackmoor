@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openTargets, portHost, setupCodeFromHash } from '../public/links.js';
+import { openTargets, portHost, setupCodeFromHash, pangolinTargets, openChoice } from '../public/links.js';
 
 const containers = [{ ports: ['3001→3001/tcp', '8443→443/tcp', '53→53/udp'] }];
 
@@ -35,4 +35,22 @@ test('setup link: the code after #setup= and nothing else', () => {
   assert.equal(setupCodeFromHash('#setup='), null);
   assert.equal(setupCodeFromHash('#setup=<script>'), null);
   assert.equal(setupCodeFromHash(''), null);
+});
+
+test('links: Pangolin addresses of a stack', () => {
+  assert.deepEqual(pangolinTargets({ pangolin: { addresses: ['app.example.com', 'app.example.com', ''] } }), ['https://app.example.com']);
+  assert.deepEqual(pangolinTargets(null), []);
+});
+
+test('links: panel opened through Pangolin – the button opens the Pangolin address', () => {
+  const local = ['https://app.local.example.com'];
+  assert.deepEqual(openChoice({ pangolin: { viaPangolin: true, addresses: ['app.example.com'] } }, local),
+    { urls: ['https://app.example.com'], noPangolin: false });
+  // no Pangolin address: say so instead of opening a local one
+  assert.deepEqual(openChoice({ pangolin: { viaPangolin: true, addresses: [] } }, local), { urls: [], noPangolin: true });
+  // nothing to open at all: no button
+  assert.deepEqual(openChoice({ pangolin: { viaPangolin: true, addresses: [] } }, []), { urls: [], noPangolin: false });
+  // opened locally: local addresses as before
+  assert.deepEqual(openChoice({ pangolin: { viaPangolin: false, addresses: ['app.example.com'] } }, local), { urls: local, noPangolin: false });
+  assert.deepEqual(openChoice(null, local), { urls: local, noPangolin: false });
 });

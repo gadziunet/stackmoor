@@ -31,6 +31,22 @@ export function openTargets({ domain, routes, containers, hostname, serverIp }) 
   return [...new Set(urls)];
 }
 
+/** Links to a stack's public addresses in Pangolin. */
+export function pangolinTargets(routesInfo) {
+  return [...new Set((routesInfo?.pangolin?.addresses || []).filter(Boolean).map((a) => `https://${a}`))];
+}
+
+/**
+ * What the "Open app" button opens. Panel opened through its Pangolin address: only the app's
+ * Pangolin addresses work for the visitor, so those (none: noPangolin = true, the button says so).
+ * Otherwise the local addresses, as before.
+ */
+export function openChoice(routesInfo, local) {
+  if (!routesInfo?.pangolin?.viaPangolin) return { urls: local, noPangolin: false };
+  const urls = pangolinTargets(routesInfo);
+  return { urls, noPangolin: urls.length === 0 && local.length > 0 };
+}
+
 /**
  * The setup code from a link like http://192.168.1.10:5001/#setup=K7QM-4XWD-9TPA (printed by
  * the installer). After "#" so the browser never sends it to the server or any proxy logs.
