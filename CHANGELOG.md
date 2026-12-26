@@ -2,6 +2,18 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.18.0 (2026-12-26)
+
+### Pangolin
+- **Public addresses for proxies.** A proxy (a server or device outside Stackmoor, such as Proxmox or a router) can now get a public address through Pangolin, also one that already works. Open the proxy → **Public address (Pangolin)**. The local address stays as it is; the public one is extra.
+- **Public address for the panel.** In **Network → Pangolin** the panel itself can get one public address. Pangolin's login is always on in front of it and cannot be turned off; after it comes the panel's own login.
+- Both go Pangolin → Newt → Caddy, on a new internal Caddy port (8081, not published). The proxy's settings (https to the device, self-signed certificate, Host header) and the panel lock apply to them too.
+- Deleting a proxy removes its public addresses as well.
+- The list of public addresses shows what each one is for: a stack, a proxy or the panel.
+
+### Upgrading
+- The panel address needs the local domain set up (Domains).
+
 ## 0.17.0 (2026-12-26)
 
 ### Pangolin
