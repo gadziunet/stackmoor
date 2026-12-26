@@ -2,6 +2,14 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.19.0 (2026-12-26)
+
+### Pangolin
+- **"Open app" through Pangolin.** When the panel is opened through its Pangolin address, the **Open app** button opens the app's Pangolin address instead of the local one, which would not work from outside.
+- If the app has no Pangolin address, the button shows a message that the app is not connected to Pangolin, with a hint to add a public address in the **Domain** tab or open the app from the local network.
+- Opened from the local network, the button works as before.
+- **Addresses card.** Under the local addresses there is now a grey **Pangolin** label with the app's public address(es) below it.
+
 ## 0.18.0 (2026-12-26)
 
 ### Pangolin

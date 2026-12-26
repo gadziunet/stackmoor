@@ -15,10 +15,9 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## W trakcie
 
-- Pangolin: panel otwarty przez adres Pangolina – „Otwórz aplikację” otwiera adres Pangolina aplikacji, a bez niego pokazuje komunikat, że aplikacja nie jest połączona z Pangolinem; w karcie „Adresy” szary napis „Pangolin” i pod nim adres publiczny (2026-12-26)
-
 ## Zrobione
 
+- Pangolin: panel otwarty przez adres Pangolina – „Otwórz aplikację” otwiera adres Pangolina aplikacji, a bez niego pokazuje komunikat, że aplikacja nie jest połączona z Pangolinem; w karcie „Adresy” szary napis „Pangolin” i pod nim adres publiczny (0.19.0, 2026-12-26)
 - Pangolin: adresy publiczne także dla proxy (również już działających) i dla samego panelu (logowanie Pangolina zawsze włączone), przez port tunelu w Caddy; adres lokalny zostaje bez zmian (0.18.0, 2026-12-26)
 - Pangolin: rola Member dodawana sama do nowych adresów publicznych, nowe uprawnienia klucza API w podpowiedzi i dokumentacji (0.17.0, 2026-12-26)
 - Zakładka „Zasoby”: CPU, RAM, miejsce na dysku i rozmiar aplikacji oraz „Zwolnij miejsce” (stare obrazy, pamięć budowania, pliki tymczasowe, kosz) (0.16.0, 2026-12-25)
