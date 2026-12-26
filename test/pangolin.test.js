@@ -15,6 +15,7 @@ const ALLOWED = {
   'PUT /org/home/resource': ['name', 'subdomain', 'http', 'protocol', 'domainId', 'mode', 'stickySession', 'postAuthPath', 'matchBaseDomain'],
   'POST /resource/7': ['sso', 'name', 'subdomain', 'enabled', 'domainId', 'blockAccess'],
   'PUT /resource/7/target': ['siteId', 'ip', 'mode', 'method', 'port', 'enabled'],
+  'POST /resource/7/roles': ['roleIds'],
 };
 
 function fakePangolin() {
@@ -35,6 +36,8 @@ function fakePangolin() {
     if (route === 'PUT /org/home/resource') return reply(201, { resourceId: 7, fullDomain: `${body.subdomain}.example.com` });
     if (route === 'POST /resource/7') return reply(200, null);
     if (route === 'PUT /resource/7/target') return reply(201, { targetId: 99 });
+    if (route === 'GET /org/home/roles') return reply(200, { roles: [{ roleId: 1, name: 'Admin', isAdmin: true }, { roleId: 2, name: 'Member', isAdmin: false }] });
+    if (route === 'POST /resource/7/roles') return reply(200, null);
     if (route === 'DELETE /resource/7') return reply(200, null);
     if (route === 'DELETE /site/42') return reply(200, null);
     return reply(404);
@@ -104,6 +107,7 @@ test('a public address: resource, login off only when asked, target to the conta
   const res = pg.calls.find((c) => c.route === 'PUT /org/home/resource').body;
   assert.deepEqual(res, { name: 'immich · app', subdomain: 'photos', domainId: 'd1', http: true, protocol: 'tcp' });
   assert.deepEqual(pg.calls.find((c) => c.route === 'POST /resource/7').body, { sso: false });
+  assert.deepEqual(pg.calls.find((c) => c.route === 'POST /resource/7/roles').body, { roleIds: [2] });
   assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'immich-app-1', port: 2283, method: 'http', enabled: true });
   assert.deepEqual(p.servicesFor('immich'), ['app']);
   assert.deepEqual(overrides, ['immich']);

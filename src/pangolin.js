@@ -228,6 +228,14 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
     await run(['network', 'connect', NETWORK, def.container_name || `${stack}-${service}-1`]);
   }
 
+  /** Adds the organisation's "Member" role to a resource (the Admin role stays as it is). */
+  async function addMemberRole(call, c, resourceId) {
+    const data = await call('GET', `/org/${encodeURIComponent(c.orgId)}/roles`);
+    const member = (data?.roles || []).find((r) => !r.isAdmin && str(r.name).toLowerCase() === 'member');
+    if (!member) return;
+    await call('POST', `/resource/${resourceId}/roles`, { roleIds: [member.roleId] });
+  }
+
   async function addRoute(stack, body = {}) {
     const c = config();
     if (!c?.siteId) throw new UserError('pg.notConnected');
@@ -257,6 +265,8 @@ export function createPangolin({ db, stacksDir, stacks, domains, fetchFn = fetch
     try {
       // New resources have Pangolin's login on; turn it off only when asked.
       if (!sso) await call('POST', `/resource/${resourceId}`, { sso: false });
+      // Pangolin gives new resources only the Admin role; add Member so other users get in too.
+      await addMemberRole(call, c, resourceId).catch(() => {});
       const tg = await call('PUT', `/resource/${resourceId}/target`, { siteId: c.siteId, ip, port: tport, method: 'http', enabled: true });
       const row = db.prepare(`INSERT INTO pangolin_routes(stack, service, port, domain_id, subdomain, full_domain, sso, resource_id, target_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(stack, service, port, domain.domainId, subdomain, res.fullDomain || fullDomain, sso ? 1 : 0, resourceId, tg?.targetId ?? null);
