@@ -4,6 +4,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Pomysły
 
+- Pangolin: „Otwórz aplikację” sam wybiera adres – w sieci lokalnej (przeglądarka po cichu sprawdza lokalny adres panelu, np. panel.local.example.com, ok. 1–2 s, wynik zapamiętany) otwiera adres lokalny, poza domem adres z Pangolina. Tylko lokalna domena po https; Chrome/Edge raz pytają o dostęp do sieci lokalnej. Później może też przekierowanie całego panelu (osobne logowanie) (dodano 2026-12-26)
 - Test, który pilnuje, żeby wersja w `package.json` zgadzała się z najnowszym wydaniem (dodano 2026-11-23)
 
 ## Do zrobienia
