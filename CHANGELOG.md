@@ -2,6 +2,16 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.17.0 (2026-12-26)
+
+### Pangolin
+- **The Member role is added by itself.** A new public address gets the *Member* role in Pangolin (*Authentication*), next to *Admin*, so users of your organization with that role can log in without adding the role by hand.
+- The API key needs two more permissions for this: **List Roles** and **Set Allowed Resource Roles**. Without them the address is still created, only with the *Admin* role.
+
+### Upgrading
+- In Pangolin, tick **List Roles** and **Set Allowed Resource Roles** for the API key Stackmoor uses.
+- Addresses added earlier keep their roles; add *Member* to them by hand if you need it.
+
 ## 0.16.0 (2026-12-25)
 
 ### Resources

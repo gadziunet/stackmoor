@@ -17,6 +17,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Zrobione
 
+- Pangolin: rola Member dodawana sama do nowych adresów publicznych, nowe uprawnienia klucza API w podpowiedzi i dokumentacji (0.17.0, 2026-12-26)
 - Zakładka „Zasoby”: CPU, RAM, miejsce na dysku i rozmiar aplikacji oraz „Zwolnij miejsce” (stare obrazy, pamięć budowania, pliki tymczasowe, kosz) (0.16.0, 2026-12-25)
 - Node 22 → 26 (LTS) w `Dockerfile` i w testach na GitHubie (0.15.1, 2026-12-25)
 - Karty na pulpicie na całą szerokość okna, aktualizacja bibliotek (Express 5, better-sqlite3 13, yaml 2.9), `CHANGELOG.md` (0.15.0, 2026-12-24)
