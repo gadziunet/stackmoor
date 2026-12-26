@@ -2,6 +2,11 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.19.1 (2026-12-26)
+
+### Pangolin
+- After adding or removing a public address in the **Domain** tab, the **Open app** button and the **Addresses** card update right away, without opening the stack again.
+
 ## 0.19.0 (2026-12-26)
 
 ### Pangolin

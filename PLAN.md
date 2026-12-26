@@ -17,6 +17,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Zrobione
 
+- Pangolin: przycisk „Otwórz aplikację” i karta „Adresy” odświeżają się same od razu po dodaniu lub usunięciu adresu publicznego (0.19.1, 2026-12-26)
 - Pangolin: panel otwarty przez adres Pangolina – „Otwórz aplikację” otwiera adres Pangolina aplikacji, a bez niego pokazuje komunikat, że aplikacja nie jest połączona z Pangolinem; w karcie „Adresy” szary napis „Pangolin” i pod nim adres publiczny (0.19.0, 2026-12-26)
 - Pangolin: adresy publiczne także dla proxy (również już działających) i dla samego panelu (logowanie Pangolina zawsze włączone), przez port tunelu w Caddy; adres lokalny zostaje bez zmian (0.18.0, 2026-12-26)
 - Pangolin: rola Member dodawana sama do nowych adresów publicznych, nowe uprawnienia klucza API w podpowiedzi i dokumentacji (0.17.0, 2026-12-26)
