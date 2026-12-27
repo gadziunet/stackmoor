@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openDb } from '../src/db.js';
+import { openDb, getState, setState } from '../src/db.js';
 import { initSecrets } from '../src/secrets.js';
 import { cleanConfig, createPangolin, fullDomainOf } from '../src/pangolin.js';
 
@@ -16,6 +16,7 @@ const ALLOWED = {
   'POST /resource/7': ['sso', 'name', 'subdomain', 'enabled', 'domainId', 'blockAccess'],
   'PUT /resource/7/target': ['siteId', 'ip', 'mode', 'method', 'port', 'enabled'],
   'POST /resource/7/roles': ['roleIds'],
+  'POST /target/99': ['ip', 'port', 'method', 'enabled', 'siteId'],
 };
 
 function fakePangolin() {
@@ -38,6 +39,7 @@ function fakePangolin() {
     if (route === 'PUT /resource/7/target') return reply(201, { targetId: 99 });
     if (route === 'GET /org/home/roles') return reply(200, { roles: [{ roleId: 1, name: 'Admin', isAdmin: true }, { roleId: 2, name: 'Member', isAdmin: false }] });
     if (route === 'POST /resource/7/roles') return reply(200, null);
+    if (route === 'POST /target/99') return reply(200, { targetId: 99 });
     if (route === 'DELETE /resource/7') return reply(200, null);
     if (route === 'DELETE /site/42') return reply(200, null);
     return reply(404);
@@ -162,7 +164,7 @@ test('a proxy gets a public address through Caddy\'s tunnel port, next to its lo
   assert.equal(r.proxyId, 3);
   assert.equal(r.fullDomain, 'pve.example.com');
   assert.equal(r.sso, true);
-  assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'stackmoor-caddy', port: 8081, method: 'http', enabled: true });
+  assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'stackmoor-caddy-tunnel', port: 8081, method: 'http', enabled: true });
   assert.deepEqual(pg.calls.find((c) => c.route === 'POST /resource/7/roles').body, { roleIds: [2] });
   assert.equal(reloads.n, 1);
   assert.deepEqual(overrides, []); // no stack is touched
@@ -186,7 +188,7 @@ test('the panel: one public address, Pangolin login always on, needs the local d
   assert.equal(r.kind, 'panel');
   assert.equal(r.sso, true);
   assert.ok(!pg.calls.some((c) => c.route === 'POST /resource/7')); // login never turned off
-  assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'stackmoor-caddy', port: 8081, method: 'http', enabled: true });
+  assert.deepEqual(pg.calls.find((c) => c.route === 'PUT /resource/7/target').body, { siteId: 42, ip: 'stackmoor-caddy-tunnel', port: 8081, method: 'http', enabled: true });
   assert.equal(p.panelRoute().fullDomain, 'admin.example.com');
   await assert.rejects(p.addPanelRoute({ domainId: 'd1', subdomain: 'other' }), { key: 'pg.panelExists' });
   await assert.rejects(p.setSso(r.id, false), { key: 'pg.panelSso' });
@@ -224,4 +226,24 @@ test('values from Pangolin that would change Newt’s .env or Caddy’s config a
   await p.connect();
   const r = await p.addRoute('immich', { service: 'app', port: 2283, domainId: 'd1', subdomain: 'photos' });
   assert.equal(r.fullDomain, 'photos.example.com'); // the address we asked for, not Pangolin's odd one
+});
+
+test('older installs: the panel’s and proxies’ targets move to the tunnel network once', async () => {
+  const { p, pg, db, docker, reloads } = setup();
+  await p.saveConfig({ endpoint: 'https://pangolin.example.com', apiUrl: 'https://api.example.com/v1', orgId: 'home', apiKey: 'key.secret' });
+  await p.connect();
+  await p.addPanelRoute({ domainId: 'd1', subdomain: 'admin' });
+  // as an older version left it: target on the shared network, not moved yet
+  setState(db, 'pangolin.tunnelMoved', false);
+  const before = reloads.n;
+  await p.startAll();
+  const move = pg.calls.filter((c) => c.route === 'POST /target/99');
+  assert.equal(move.length, 1);
+  assert.deepEqual(move[0].body, { ip: 'stackmoor-caddy-tunnel', port: 8081 });
+  assert.equal(getState(db, 'pangolin.tunnelMoved', false), true);
+  assert.ok(reloads.n > before); // Caddy closes the tunnel port to the shared network now
+  assert.ok(docker.some((d) => d.startsWith('inspect')));
+  // once only
+  await p.startAll();
+  assert.equal(pg.calls.filter((c) => c.route === 'POST /target/99').length, 1);
 });

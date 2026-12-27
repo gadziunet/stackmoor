@@ -5,7 +5,7 @@
 //   GET  /org/{orgId}/domains            GET /org/{orgId}/pick-site-defaults
 //   PUT  /org/{orgId}/site               GET/DELETE /site/{siteId}
 //   PUT  /org/{orgId}/resource           POST/DELETE /resource/{id}
-//   PUT  /resource/{id}/target
+//   PUT  /resource/{id}/target           POST /target/{id}   GET /resource/{id}/targets
 import fs from 'node:fs';
 import path from 'node:path';
 import { stringify } from 'yaml';
@@ -13,7 +13,7 @@ import { docker } from './docker.js';
 import { getState, setState } from './db.js';
 import { UserError } from './errors.js';
 import { encrypt, decrypt, mask } from './secrets.js';
-import { NETWORK, CADDY, TUNNEL_PORT } from './domains.js';
+import { NETWORK, TUNNEL_NETWORK, TUNNEL_HOST, TUNNEL_PORT } from './domains.js';
 
 export const NEWT = 'stackmoor-newt';
 export const NEWT_IMAGE = process.env.STACKMOOR_NEWT_IMAGE || 'fosrl/newt:latest';
@@ -138,10 +138,11 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
           environment: ['PANGOLIN_ENDPOINT=${PANGOLIN_ENDPOINT}', 'NEWT_ID=${NEWT_ID}', 'NEWT_SECRET=${NEWT_SECRET}'],
           // Apps with network_mode: host are reached through the server's address.
           extra_hosts: ['host.docker.internal:host-gateway'],
-          networks: [NETWORK],
+          // The shared network for stacks; the tunnel network (with Caddy only) for the panel and proxies.
+          networks: [NETWORK, TUNNEL_NETWORK],
         },
       },
-      networks: { [NETWORK]: { external: true, name: NETWORK } },
+      networks: { [NETWORK]: { external: true, name: NETWORK }, [TUNNEL_NETWORK]: { external: true, name: TUNNEL_NETWORK } },
     }));
   }
 
@@ -177,6 +178,7 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
     log(`$ docker compose -p ${NEWT} up -d\n`);
     const up = await run([...composeArgs(), 'up', '-d', '--pull', 'missing'], { onData: log });
     if (up.code !== 0) throw new UserError('step.exitCode', { code: up.code });
+    await moveTunnelTargets().catch((err) => console.error(`Pangolin: moving the tunnel targets failed: ${err.message}`));
     return status();
   }
 
@@ -199,6 +201,7 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
     for (const s of affected) await domains.writeOverride(s).catch(() => {});
     if (tunnelled) await domains.reloadConfig().catch(() => {});
     setState(db, 'pangolin.config', null);
+    setState(db, 'pangolin.tunnelMoved', false);
   }
 
   async function status() {
@@ -226,6 +229,41 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
     if (!c?.siteId || !c.newtSecret) return;
     const ps = await run(['inspect', '--format', '{{.State.Status}}', NEWT]);
     if (ps.code !== 0) await connect().catch(() => {});
+    await moveTunnelTargets().catch((err) => console.error(`Pangolin: moving the tunnel targets failed: ${err.message}`));
+  }
+
+  /**
+   * Since 0.19.4 the panel's and proxies' Pangolin targets point at TUNNEL_HOST on the tunnel
+   * network (before: Caddy on the shared network). Once: Newt joins the tunnel network (without
+   * a restart), every such target is changed, and only when all are done Caddy's tunnel port
+   * stops answering the shared network (domains.js reads 'pangolin.tunnelMoved').
+   */
+  async function moveTunnelTargets() {
+    if (getState(db, 'pangolin.tunnelMoved', false)) return;
+    const c = config();
+    const rows = db.prepare("SELECT * FROM pangolin_routes WHERE kind != 'stack'").all();
+    if (c?.siteId) {
+      await domains.ensureNetwork();
+      writeNewtFiles(c); // a recreated Newt keeps the tunnel network
+      const nets = await run(['inspect', '--format', '{{json .NetworkSettings.Networks}}', NEWT]);
+      if (nets.code === 0 && !nets.stdout.includes(`"${TUNNEL_NETWORK}"`)) {
+        const r = await run(['network', 'connect', TUNNEL_NETWORK, NEWT]);
+        if (r.code !== 0) throw new Error(`docker network connect ${TUNNEL_NETWORK} ${NEWT}: ${r.output.trim()}`);
+      }
+    }
+    for (const r of rows) {
+      const call = api(c);
+      let targetId = r.target_id;
+      if (!targetId) {
+        const list = await call('GET', `/resource/${r.resource_id}/targets`);
+        targetId = (list?.targets || [])[0]?.targetId ?? null;
+      }
+      if (!targetId) throw new Error(`no target for resource ${r.resource_id}`);
+      await call('POST', `/target/${targetId}`, { ip: TUNNEL_HOST, port: TUNNEL_PORT });
+      db.prepare('UPDATE pangolin_routes SET target_id = ? WHERE id = ?').run(targetId, r.id);
+    }
+    setState(db, 'pangolin.tunnelMoved', true);
+    if (rows.length) await domains.reloadConfig().catch(() => {});
   }
 
   // ---------- public addresses ----------
@@ -339,7 +377,7 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
     if (!p) throw new UserError('proxy.notFound');
     const address = await cleanAddress(c, body);
     return createRoute(c, {
-      name: `${p.name} · proxy`, address, sso: body.sso !== false, ip: CADDY, port: TUNNEL_PORT,
+      name: `${p.name} · proxy`, address, sso: body.sso !== false, ip: TUNNEL_HOST, port: TUNNEL_PORT,
       row: { kind: 'proxy', proxyId, port: p.port },
       finish: () => domains.reloadConfig(),
     });
@@ -353,7 +391,7 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
     if (!domains.publicConfig().domain) throw new UserError('pg.needsDomain');
     const address = await cleanAddress(c, body);
     return createRoute(c, {
-      name: 'Stackmoor · panel', address, sso: true, ip: CADDY, port: TUNNEL_PORT,
+      name: 'Stackmoor · panel', address, sso: true, ip: TUNNEL_HOST, port: TUNNEL_PORT,
       row: { kind: 'panel', port: TUNNEL_PORT },
       finish: () => domains.reloadConfig(),
     });

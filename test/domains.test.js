@@ -91,10 +91,11 @@ test('starting page: Caddy answers "not reachable" with a page that reloads by i
 });
 
 test('admin network: Caddy is on both networks, the admin one only for Caddy and the panel', async () => {
-  const { caddyComposeSpec, NETWORK, ADMIN_NETWORK } = await import('../src/domains.js');
+  const { caddyComposeSpec, NETWORK, ADMIN_NETWORK, TUNNEL_NETWORK, TUNNEL_HOST } = await import('../src/domains.js');
   assert.notEqual(NETWORK, ADMIN_NETWORK);
   const c = caddyComposeSpec({ image: 'ghcr.io/x/stackmoor-caddy:1.0.0', httpPort: 80, httpsPort: 443 });
-  assert.deepEqual(c.services.caddy.networks, [NETWORK, ADMIN_NETWORK]);
+  assert.deepEqual(c.services.caddy.networks, { [NETWORK]: {}, [ADMIN_NETWORK]: {}, [TUNNEL_NETWORK]: { aliases: [TUNNEL_HOST] } });
+  assert.deepEqual(c.networks[TUNNEL_NETWORK], { external: true, name: TUNNEL_NETWORK });
   assert.deepEqual(c.networks[ADMIN_NETWORK], { external: true, name: ADMIN_NETWORK });
   assert.deepEqual(c.services.caddy.ports, ['80:80', '443:443', '443:443/udp']);
 });
@@ -122,4 +123,23 @@ test('admin network: an older installation moves over in a safe order, a new one
   assert.deepEqual(networkSteps({ self: 'stackmoor', selfNets: [], caddyNets: null }), [
     ['network', 'connect', ADMIN_NETWORK, 'stackmoor'],
   ]);
+});
+
+test('tunnel port: only Newt’s network gets through, the visitor’s address comes from Pangolin', async () => {
+  const { tunnelServer, TUNNEL_PORT } = await import('../src/domains.js');
+  const route = { match: [{ host: ['admin.example.com'] }], handle: [{ handler: 'reverse_proxy' }], terminal: true };
+  const s = tunnelServer([route], ['172.30.0.0/16']);
+  assert.deepEqual(s.listen, [`:${TUNNEL_PORT}`]);
+  assert.deepEqual(s.routes[0].match, [{ host: ['admin.example.com'], remote_ip: { ranges: ['172.30.0.0/16'] } }]);
+  assert.deepEqual(s.trusted_proxies, { source: 'static', ranges: ['172.30.0.0/16'] });
+  assert.deepEqual(s.client_ip_headers, ['X-Forwarded-For']);
+  assert.equal(s.trusted_proxies_strict, 1);
+  // everything else: 403
+  assert.equal(s.routes.at(-1).handle[0].status_code, 403);
+  assert.equal(s.routes.at(-1).match, undefined);
+  // the network can't be read: closed, not open
+  const closed = tunnelServer([route], []);
+  assert.equal(closed.routes.length, 1);
+  assert.equal(closed.routes[0].handle[0].status_code, 403);
+  assert.equal(closed.trusted_proxies, undefined);
 });

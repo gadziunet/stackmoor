@@ -74,6 +74,11 @@ export const CADDY = 'stackmoor-caddy';
 // Caddy's port for Pangolin's tunnel (Newt): plain http on the shared network only, never published.
 // Pangolin already handled https and its login; Caddy sends the address on to the panel or a proxy.
 export const TUNNEL_PORT = 8081;
+// Caddy and Newt only (internal, like the admin network). Newt reaches Caddy's tunnel port here,
+// under a name that exists only on this network, and Caddy's tunnel port answers only to this
+// network – an app on the shared network can't use it to get past Pangolin's login.
+export const TUNNEL_NETWORK = 'stackmoor-tunnel';
+export const TUNNEL_HOST = 'stackmoor-caddy-tunnel';
 
 /**
  * Docker commands that put the panel and Caddy on the right networks, in a safe order:
@@ -92,7 +97,7 @@ export function networkSteps({ self, selfNets, caddyNets }) {
   return steps;
 }
 
-/** Caddy's compose file: on the apps' network and on the admin network. */
+/** Caddy's compose file: on the apps' network, the admin network and the tunnel network. */
 export function caddyComposeSpec({ image, httpPort, httpsPort }) {
   return {
     name: CADDY,
@@ -105,12 +110,13 @@ export function caddyComposeSpec({ image, httpPort, httpsPort }) {
         ports: [`${httpPort}:80`, `${httpsPort}:443`, `${httpsPort}:443/udp`],
         volumes: ['./config:/etc/caddy', './data:/data', './runtime:/config'],
         extra_hosts: ['host.docker.internal:host-gateway'],
-        networks: [NETWORK, ADMIN_NETWORK],
+        networks: { [NETWORK]: {}, [ADMIN_NETWORK]: {}, [TUNNEL_NETWORK]: { aliases: [TUNNEL_HOST] } },
       },
     },
     networks: {
       [NETWORK]: { external: true, name: NETWORK },
       [ADMIN_NETWORK]: { external: true, name: ADMIN_NETWORK },
+      [TUNNEL_NETWORK]: { external: true, name: TUNNEL_NETWORK },
     },
   };
 }
@@ -490,6 +496,9 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
     } catch { return []; } // a database from before these existed
   }
 
+  /** Pangolin's targets for the panel and proxies already point at TUNNEL_HOST (set by pangolin.js). */
+  const tunnelMoved = () => Boolean(getState(db, 'pangolin.tunnelMoved', false));
+
   /** Routes for Pangolin's public addresses of the panel and of proxies (see TUNNEL_PORT). */
   function tunnelRoutes(s, panelDial) {
     const proxies = new Map(proxyRows().map((x) => [x.id, x]));
@@ -502,7 +511,9 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
             handler: 'reverse_proxy',
             upstreams: [{ dial: panelDial }],
             // The visitor used https (to Pangolin): the panel sets secure cookies as through the local address.
-            headers: { request: { set: { 'X-Forwarded-Proto': ['https'] } } },
+            // The visitor's own address (from Pangolin, see tunnelServer) goes on alone, so the
+            // panel's login limit counts each visitor and not Newt.
+            headers: { request: { set: { 'X-Forwarded-Proto': ['https'], 'X-Forwarded-For': ['{http.vars.client_ip}'] } } },
             transport: { protocol: 'http', dial_timeout: DIAL_TIMEOUT },
           }],
           terminal: true,
@@ -526,6 +537,11 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
     const panelDial = self ? `${self}:${panelPort}` : `host.docker.internal:${panelPort}`;
     if (s.panelSubdomain) hostRoutes.push({ host: `${s.panelSubdomain}.${s.domain}`, dial: panelDial });
     const tunnel = tunnelRoutes(s, panelDial);
+    // Who may use the tunnel port: Newt on the tunnel network. Until Stackmoor has moved the
+    // Pangolin targets there (pangolin.tunnelMoved), Newt still comes from the apps' network.
+    const tunnelFrom = tunnel.length
+      ? [...await networkRanges(TUNNEL_NETWORK), ...(tunnelMoved() ? [] : await networkRanges(NETWORK))]
+      : [];
 
     const issuer = s.dnsProvider === 'internal'
       ? { module: 'internal' }
@@ -580,9 +596,7 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
                 proxyRows().map((x) => `${x.subdomain}.${s.domain}`),
               ),
             },
-            ...(tunnel.length ? {
-              tunnel: { listen: [`:${TUNNEL_PORT}`], automatic_https: { disable: true }, routes: tunnel },
-            } : {}),
+            ...(tunnel.length ? { tunnel: tunnelServer(tunnel, tunnelFrom) } : {}),
           },
         },
         // One wildcard certificate covers every app: Caddy skips per-host certificates
@@ -606,6 +620,11 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
   async function ensureNetwork() {
     const r = await docker(['network', 'inspect', NETWORK]);
     if (r.code !== 0) await docker(['network', 'create', NETWORK]);
+    const tn = await docker(['network', 'inspect', TUNNEL_NETWORK]);
+    if (tn.code !== 0) {
+      const c = await docker(['network', 'create', '--internal', TUNNEL_NETWORK]);
+      if (c.code !== 0) console.error(`Could not create the ${TUNNEL_NETWORK} network: ${c.output.trim()}`);
+    }
     const a = await docker(['network', 'inspect', ADMIN_NETWORK]);
     if (a.code === 0) return true;
     const c = await docker(['network', 'create', '--internal', ADMIN_NETWORK]);
@@ -685,6 +704,7 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
     const r = await docker([...composeArgs(), 'up', '-d', '--remove-orphans'], { onData: log });
     if (r.code !== 0) throw new UserError('step.exitCode', { code: r.code });
     if (self) await placeSelf(self);
+    await joinTunnelNetwork();
 
     // A freshly (re)created container has just read the config – reloading it right away
     // would cancel the certificate request it started. Otherwise reload; without --force
@@ -711,9 +731,26 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
     if (!await ensureNetwork()) return;
     const composeFile = path.join(caddyDir, 'compose.yaml');
     try {
-      if (!fs.readFileSync(composeFile, 'utf8').includes(ADMIN_NETWORK)) writeFile(composeFile, stringify(caddyCompose(s)));
+      const text = fs.readFileSync(composeFile, 'utf8');
+      if (!text.includes(ADMIN_NETWORK) || !text.includes(TUNNEL_NETWORK)) writeFile(composeFile, stringify(caddyCompose(s)));
     } catch { /* Caddy was never set up here */ }
     await placeSelf(self);
+    await joinTunnelNetwork();
+  }
+
+  /** A running Caddy from before the tunnel network joins it now, without a restart. */
+  async function joinTunnelNetwork() {
+    const nets = await networksOf(CADDY);
+    if (!nets || nets.includes(TUNNEL_NETWORK)) return;
+    const r = await docker(['network', 'connect', '--alias', TUNNEL_HOST, TUNNEL_NETWORK, CADDY]);
+    if (r.code !== 0) console.error(`docker network connect ${TUNNEL_NETWORK} ${CADDY} failed: ${r.output.trim()}`);
+  }
+
+  /** The tunnel network's address ranges (e.g. 172.20.0.0/16), [] when it can't be read. */
+  async function networkRanges(name) {
+    const r = await docker(['network', 'inspect', '--format', '{{range .IPAM.Config}}{{.Subnet}} {{end}}', name]);
+    if (r.code !== 0) return [];
+    return r.stdout.trim().split(/\s+/).filter((x) => /^[0-9a-f.:]+\/\d{1,3}$/i.test(x));
   }
 
   async function containerId() {
@@ -838,5 +875,28 @@ export function createDomains({ db, stacks, stacksDir, getSettings, saveSettings
     caddyIp: () => caddyIp,
     /** Is this address one of Caddy's (on a network it shares with the panel)? */
     isCaddy: (ip) => Boolean(ip) && caddyIps.includes(String(ip).replace(/^::ffff:/, '')),
+  };
+}
+
+/**
+ * Caddy's server for Pangolin's tunnel (see TUNNEL_PORT): only connections from `from`
+ * (Newt's network) get to the routes, everything else gets 403 – also when `from` is empty
+ * (the network can't be read): closed rather than open.
+ * Newt is a trusted proxy here: the visitor's address comes from X-Forwarded-For, which
+ * Pangolin sets; read from the right, so a value the visitor sent can't stand in for it.
+ */
+export function tunnelServer(routes, from) {
+  return {
+    listen: [`:${TUNNEL_PORT}`],
+    automatic_https: { disable: true },
+    ...(from.length ? {
+      trusted_proxies: { source: 'static', ranges: from },
+      client_ip_headers: ['X-Forwarded-For'],
+      trusted_proxies_strict: 1,
+    } : {}),
+    routes: [
+      ...(from.length ? routes.map((r) => ({ ...r, match: r.match.map((m) => ({ ...m, remote_ip: { ranges: from } })) })) : []),
+      { handle: [{ handler: 'static_response', status_code: 403, body: 'Forbidden' }], terminal: true },
+    ],
   };
 }
