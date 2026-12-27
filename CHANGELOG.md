@@ -2,6 +2,18 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.19.4 (2026-12-27)
+
+Security fixes from the review of 26.12.2026 (`docs/security-26-12-2026.md`, items S3, S4).
+
+### Security
+- **Caddy's tunnel port only for Pangolin.** Caddy and Newt now share a separate internal network, `stackmoor-tunnel`. Pangolin's targets for the panel and proxies point at Caddy's name on that network (`stackmoor-caddy-tunnel:8081`), and the tunnel port answers only to that network; anything else gets 403. An app on the shared `stackmoor` network can no longer use the tunnel port to get past Pangolin's login.
+- **One login limit per visitor through Pangolin.** On the tunnel port Newt is a trusted proxy, so the visitor's address comes from the `X-Forwarded-For` header that Pangolin sets (read from the right). The panel's login limit now counts each visitor separately instead of everyone together.
+
+### Upgrading
+- Nothing to do by hand. On start the panel creates the network, connects the running Caddy and Newt to it without a restart, and changes the existing Pangolin targets of the panel and proxies (once). Only after all of them are moved does the tunnel port stop answering the shared network, so the Pangolin addresses keep working during the change.
+- Pangolin addresses of stacks are not changed: Newt still reaches the containers directly.
+
 ## 0.19.3 (2026-12-27)
 
 Security fixes from the review of 26.12.2026 (`docs/security-26-12-2026.md`, items D5, D6, D7).
