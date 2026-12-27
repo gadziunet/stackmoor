@@ -100,3 +100,21 @@ test('D10: a registry that refuses HEAD gets a GET with the token', async () => 
     globalThis.fetch = realFetch;
   }
 });
+
+test('D5: a proxy can’t point at Caddy, Stackmoor or link-local addresses', async () => {
+  const { cleanProxy, isBlockedHost } = await import('../src/proxies.js');
+  for (const h of ['localhost', 'app.localhost', '127.0.0.1', '127.1.2.3', '0.0.0.0', '169.254.169.254', '::1', 'fe80::1', '::ffff:127.0.0.1', 'stackmoor', 'stackmoor-caddy', 'stackmoor-newt']) {
+    assert.equal(isBlockedHost(h), true, h);
+  }
+  for (const h of ['192.168.1.10', '10.0.0.5', 'nas.lan', 'host.docker.internal', 'fd00::5', 'my-stackmoor.lan']) assert.equal(isBlockedHost(h), false, h);
+  assert.throws(() => cleanProxy({ name: 'a', subdomain: 'a', host: 'localhost', port: 2019 }), (e) => e.key === 'proxy.blockedHost');
+  assert.equal(cleanProxy({ name: 'a', subdomain: 'a', host: 'host.docker.internal', port: 8080 }).host, 'host.docker.internal');
+});
+
+test('D6: Pangolin only over https', async () => {
+  const { cleanConfig } = await import('../src/pangolin.js');
+  const base = { orgId: 'home', apiKey: 'k' };
+  assert.throws(() => cleanConfig({ ...base, endpoint: 'http://pangolin.example.com', apiUrl: 'https://api.example.com' }), { key: 'pg.needsHttps' });
+  assert.throws(() => cleanConfig({ ...base, endpoint: 'https://pangolin.example.com', apiUrl: 'http://api.example.com' }), { key: 'pg.needsHttps' });
+  assert.equal(cleanConfig({ ...base, endpoint: 'https://pangolin.example.com', apiUrl: 'https://api.example.com' }).apiUrl, 'https://api.example.com/v1');
+});

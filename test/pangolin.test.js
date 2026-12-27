@@ -194,3 +194,34 @@ test('the panel: one public address, Pangolin login always on, needs the local d
   assert.equal(p.panelRoute(), null);
   assert.ok(reloads.n >= 2); // Caddy forgets the address again
 });
+
+test('values from Pangolin that would change Newt’s .env or Caddy’s config are refused', async () => {
+  const db = openDb(':memory:');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-pg-bad-'));
+  const pg = fakePangolin();
+  let bad = 'secret';
+  const fetchFn = async (url, opts) => {
+    const res = await pg.fetchFn(url, opts);
+    const route = `${opts.method} ${new URL(url).pathname.replace(/^\/v1/, '')}`;
+    if (bad === 'secret' && route === 'PUT /org/home/site') {
+      return { ...res, json: async () => ({ data: { siteId: 42, newtId: 'nid', secret: 'x\nNEWT_ID=evil' }, success: true }) };
+    }
+    if (bad === 'domain' && route === 'PUT /org/home/resource') {
+      return { ...res, json: async () => ({ data: { resourceId: 7, fullDomain: 'a.example.com {http.request.host}' }, success: true }) };
+    }
+    return res;
+  };
+  const p = createPangolin({
+    db, stacksDir: dir, fetchFn,
+    run: async () => ({ code: 0, stdout: 'running', output: '' }),
+    stacks: { assertName: () => {}, config: async () => ({ services: { app: {} } }) },
+    domains: { ensureNetwork: async () => {}, writeOverride: async () => {}, upstreamFor: async (s, v, port) => `${s}-${v}-1:${port}`, reloadConfig: async () => true, publicConfig: () => ({ domain: 'home.example.com' }) },
+  });
+  await p.saveConfig({ endpoint: 'https://pangolin.example.com', apiUrl: 'https://api.example.com/v1', orgId: 'home', apiKey: 'key.secret' });
+  await assert.rejects(p.connect(), { key: 'pg.badReply' });
+  assert.equal(fs.existsSync(path.join(dir, '.stackmoor/newt/.env')), false);
+  bad = 'domain';
+  await p.connect();
+  const r = await p.addRoute('immich', { service: 'app', port: 2283, domainId: 'd1', subdomain: 'photos' });
+  assert.equal(r.fullDomain, 'photos.example.com'); // the address we asked for, not Pangolin's odd one
+});

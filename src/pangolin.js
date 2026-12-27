@@ -18,6 +18,14 @@ import { NETWORK, CADDY, TUNNEL_PORT } from './domains.js';
 export const NEWT = 'stackmoor-newt';
 export const NEWT_IMAGE = process.env.STACKMOOR_NEWT_IMAGE || 'fosrl/newt:latest';
 const SUB_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+// Values that come back from Pangolin's API and go into files, URLs or Caddy's config.
+const TOKEN_RE = /^[A-Za-z0-9._-]{1,200}$/;
+const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
+function fromPangolin(field, value, ok) {
+  if (!ok(value)) throw new UserError('pg.badReply', { field });
+  return value;
+}
+const isId = (v) => Number.isInteger(v) && v > 0;
 const str = (v) => String(v ?? '').trim();
 const isUrl = (v) => { try { return ['http:', 'https:'].includes(new URL(v).protocol); } catch { return false; } };
 
@@ -28,6 +36,8 @@ export function cleanConfig(body = {}, old = {}) {
   // No control characters or spaces (the address goes into Newt's .env file).
   if (!isUrl(rawEndpoint) || /[\s\x00-\x1f$"'`\\]/.test(rawEndpoint)) throw new UserError('pg.badEndpoint');
   if (!isUrl(rawApi) || /[\s\x00-\x1f$"'`\\]/.test(rawApi)) throw new UserError('pg.badApiUrl');
+  // The API key (and through Newt the site's secret) go to these addresses: https only.
+  if (new URL(rawEndpoint).protocol !== 'https:' || new URL(rawApi).protocol !== 'https:') throw new UserError('pg.needsHttps');
   const endpoint = new URL(rawEndpoint).origin;
   const u = new URL(rawApi);
   let apiUrl = `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
@@ -151,7 +161,14 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
       const d = await call('GET', `/org/${org}/pick-site-defaults`);
       // No "address": the suggested one isn't reserved – Pangolin picks a free one itself.
       const site = await call('PUT', `/org/${org}/site`, { name: 'Stackmoor', type: 'newt', newtId: d.newtId, secret: d.newtSecret });
-      Object.assign(c, { siteId: site.siteId, niceId: site.niceId, siteName: site.name, newtId: site.newtId || d.newtId, newtSecret: site.secret || d.newtSecret });
+      Object.assign(c, {
+        siteId: fromPangolin('siteId', site.siteId, isId),
+        niceId: site.niceId,
+        siteName: site.name,
+        // Both go into Newt's .env file: no line breaks or other characters that change it.
+        newtId: fromPangolin('newtId', site.newtId || d.newtId, (v) => TOKEN_RE.test(String(v ?? ''))),
+        newtSecret: fromPangolin('newtSecret', site.secret || d.newtSecret, (v) => TOKEN_RE.test(String(v ?? ''))),
+      });
       saveState(c);
       log(`${t('pg.log.siteCreated', { name: site.name || 'Stackmoor' })}\n`);
     }
@@ -263,9 +280,11 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
     const res = await call('PUT', `/org/${encodeURIComponent(c.orgId)}/resource`, {
       name, subdomain: address.subdomain, domainId: address.domain.domainId, http: true, protocol: 'tcp',
     });
-    const resourceId = res.resourceId;
+    const resourceId = fromPangolin('resourceId', res?.resourceId, isId);
     let rowId = null;
     try {
+      // The address goes into Caddy's config: only a plain host name, else the one we asked for.
+      const fullDomain = HOST_RE.test(String(res.fullDomain || '').toLowerCase()) ? String(res.fullDomain).toLowerCase() : address.fullDomain;
       // New resources have Pangolin's login on; turn it off only when asked.
       if (!sso) await call('POST', `/resource/${resourceId}`, { sso: false });
       // Pangolin gives new resources only the Admin role; add Member so other users get in too.
@@ -273,7 +292,7 @@ export function createPangolin({ db, stacksDir, stacks, domains, proxies = null,
       const tg = await call('PUT', `/resource/${resourceId}/target`, { siteId: c.siteId, ip, port, method: 'http', enabled: true });
       rowId = db.prepare(`INSERT INTO pangolin_routes(kind, stack, service, port, proxy_id, domain_id, subdomain, full_domain, sso, resource_id, target_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.kind, row.stack || '', row.service || '', row.port, row.proxyId ?? null,
-        address.domain.domainId, address.subdomain, res.fullDomain || address.fullDomain, sso ? 1 : 0, resourceId, tg?.targetId ?? null).lastInsertRowid;
+        address.domain.domainId, address.subdomain, fullDomain, sso ? 1 : 0, resourceId, isId(tg?.targetId) ? tg.targetId : null).lastInsertRowid;
       await finish();
       return fromRow(db.prepare('SELECT * FROM pangolin_routes WHERE id = ?').get(rowId));
     } catch (err) {

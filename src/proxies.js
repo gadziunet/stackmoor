@@ -9,6 +9,27 @@ export const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 // An IPv4/IPv6 address or a host name – no scheme, no path, no port.
 const HOST_RE = /^(?:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 const IPV6_RE = /^[0-9a-f:]+$/i;
+
+/**
+ * Addresses a proxy must not point at: they lead to Caddy itself (localhost: its admin API holds
+ * the DNS token), to Stackmoor's own containers, or to link-local addresses (e.g. a cloud
+ * server's metadata service at 169.254.169.254). host.docker.internal (the server) stays allowed.
+ */
+export function isBlockedHost(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === 'stackmoor' || h.startsWith('stackmoor-')) return true;
+  if (net.isIPv4(h)) {
+    const [a, b] = h.split('.').map(Number);
+    return a === 127 || a === 0 || (a === 169 && b === 254);
+  }
+  if (net.isIPv6(h)) {
+    const v4 = h.match(/^(?:0*:)*(?:0*:)?ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (v4) return isBlockedHost(v4[1]);
+    return h === '::1' || h === '::' || /^fe[89ab][0-9a-f]?:/.test(h);
+  }
+  return false;
+}
 const MAX_EVENTS = 30;
 
 /** Checks and normalises what the form sent. Throws UserError with the field that is wrong. */
@@ -23,6 +44,7 @@ export function cleanProxy(body = {}) {
   if (!SUBDOMAIN_RE.test(subdomain)) throw new UserError('dns.badSubdomain', { sub: subdomain });
   if (scheme !== 'http' && scheme !== 'https') throw new UserError('proxy.badScheme');
   if (!host || !(HOST_RE.test(host) || (host.includes(':') && IPV6_RE.test(host)))) throw new UserError('proxy.badHost', { host });
+  if (isBlockedHost(host)) throw new UserError('proxy.blockedHost', { host });
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UserError('dns.badPort');
   return {
     name, subdomain, scheme, host, port,
