@@ -59,7 +59,8 @@ export function cleanChannel(body = {}, old = null) {
     c.insecure = Boolean(c.insecure);
     if (!c.host || /[\s/]/.test(c.host)) throw new UserError('nt.badHost');
     if (!Number.isInteger(c.port) || c.port < 1 || c.port > 65535) throw new UserError('dns.badPort');
-    if (!EMAIL_RE.test(addrOf(c.from))) throw new UserError('nt.badFrom');
+    // A line break in the sender would add its own header lines to the message.
+    if (/[\r\n]/.test(c.from) || !EMAIL_RE.test(addrOf(c.from))) throw new UserError('nt.badFrom');
     if (!c.to || !c.to.split(', ').every((x) => EMAIL_RE.test(x))) throw new UserError('nt.badTo');
     if (c.user && !s.pass) throw new UserError('nt.missingSecret');
   }

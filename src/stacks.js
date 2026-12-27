@@ -1,20 +1,28 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { docker, parseJsonLines } from './docker.js';
 import { normalizeCompose, addImageVolumes, isFileLikeTarget } from './compose.js';
 import { UserError } from './errors.js';
 import { publishedPorts, findConflicts, portFromDockerError } from './ports.js';
-import { NAME_RE } from './names.js';
+import { NAME_RE, isReservedName, isStackName } from './names.js';
+import { writeFileAtomic, staysInside } from './safe-write.js';
 
-export { NAME_RE };
+export { NAME_RE, isStackName };
 
 const COMPOSE_FILES = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'];
 const ACTIONS = new Set(['up', 'stop', 'restart', 'down', 'update']);
 
-function writeAtomic(file, content) {
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, content);
-  fs.renameSync(tmp, file);
+const writeAtomic = (file, content) => writeFileAtomic(file, content);
+
+// A path inside the stack folder, with a symlink in its last part followed (only used after
+// staysInside() said the link stays in the folder): writing there keeps the user's link.
+function realTarget(file) {
+  try {
+    return fs.lstatSync(file).isSymbolicLink() ? path.resolve(path.dirname(file), fs.readlinkSync(file)) : file;
+  } catch {
+    return file;
+  }
 }
 
 function parseLsStatus(status = '') {
@@ -39,6 +47,7 @@ export function createStacks({ db, stacksDir, getSettings }) {
 
   function assertName(name) {
     if (!NAME_RE.test(String(name || ''))) throw new UserError('stack.badName');
+    if (isReservedName(name)) throw new UserError('stack.reservedName');
   }
 
   function composeFile(name) {
@@ -49,10 +58,18 @@ export function createStacks({ db, stacksDir, getSettings }) {
     return null;
   }
 
+  // compose.yaml and .env may be symlinks only to files inside the stack folder: Docker Compose
+  // and the panel read them as root, so a link planted by a container must not lead elsewhere.
+  function assertInside(name, file) {
+    if (!staysInside(stackDir(name), file)) throw new UserError('stack.linkOutside', { file: path.basename(file) });
+  }
+
   function requireStack(name) {
     assertName(name);
     const file = composeFile(name);
     if (!file) throw new UserError('stack.notFound', {}, 404);
+    assertInside(name, file);
+    assertInside(name, path.join(stackDir(name), '.env'));
     return file;
   }
 
@@ -84,7 +101,7 @@ export function createStacks({ db, stacksDir, getSettings }) {
       return [];
     }
     const names = entries
-      .filter((e) => e.isDirectory() && !e.name.startsWith('.') && NAME_RE.test(e.name))
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.') && isStackName(e.name))
       .map((e) => e.name)
       .filter((n) => composeFile(n));
 
@@ -127,10 +144,12 @@ export function createStacks({ db, stacksDir, getSettings }) {
 
   async function validate(name, composeText, envText) {
     const dir = stackDir(name);
-    const check = path.join(dir, '.compose.check.yaml');
-    const envCheck = path.join(dir, '.env.check');
-    fs.writeFileSync(check, composeText);
-    fs.writeFileSync(envCheck, envText);
+    // Unique names, created exclusively: never a planted link, never another save's check file.
+    const id = crypto.randomBytes(6).toString('hex');
+    const check = path.join(dir, `.compose.check-${id}.yaml`);
+    const envCheck = path.join(dir, `.env.check-${id}`);
+    fs.writeFileSync(check, composeText, { flag: 'wx' });
+    fs.writeFileSync(envCheck, envText, { flag: 'wx' });
     try {
       const r = await docker([
         'compose', '-p', name, '--project-directory', dir,
@@ -169,9 +188,11 @@ export function createStacks({ db, stacksDir, getSettings }) {
     }
 
     const file = composeFile(name) ?? path.join(dir, 'compose.yaml');
-    writeAtomic(file, result.text);
+    assertInside(name, file);
+    writeAtomic(realTarget(file), result.text);
     const envFile = path.join(dir, '.env');
-    if (String(env).trim() || fs.existsSync(envFile)) writeAtomic(envFile, String(env));
+    assertInside(name, envFile);
+    if (String(env).trim() || fs.existsSync(envFile)) writeAtomic(realTarget(envFile), String(env));
 
     db.prepare(
       `INSERT INTO stacks(name, auto_volumes) VALUES (?, ?)
@@ -207,6 +228,8 @@ export function createStacks({ db, stacksDir, getSettings }) {
       created.unshift(p);
       p = path.dirname(p);
     }
+    // The first existing parent must really be inside the stack folder (not a symlinked "data").
+    if (!staysInside(stopAt, p)) return false;
     for (const dir of created) {
       fs.mkdirSync(dir);
       try { fs.chownSync(dir, uid, gid); } catch { /* e.g. macOS or panel not running as root */ }
@@ -236,7 +259,8 @@ export function createStacks({ db, stacksDir, getSettings }) {
       }
       if (Object.keys(missing).length) {
         const res = addImageVolumes(fs.readFileSync(file, 'utf8'), missing);
-        writeAtomic(file, res.text);
+        assertInside(name, file);
+        writeAtomic(realTarget(file), res.text);
         for (const c of res.changes) log(`[volumes] ${t(c.key, c.vars)}\n`);
         file = requireStack(name);
       }
@@ -436,7 +460,7 @@ export function createStacks({ db, stacksDir, getSettings }) {
       .run(name, act, ok ? 'ok' : 'error', String(output).slice(-60_000));
   }
 
-  const exists = (name) => NAME_RE.test(String(name || '')) && Boolean(composeFile(name));
+  const exists = (name) => isStackName(name) && Boolean(composeFile(name));
 
   return {
     list, get, save, action, logs, remove, operations, recentOperations, operationOutput, assertName, images, config, stackDir,

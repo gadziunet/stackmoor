@@ -47,21 +47,30 @@ function parseCookies(header = '') {
   const out = {};
   for (const part of header.split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    // A cookie with a broken %-sequence (e.g. set by an app on a sibling subdomain) is skipped
+    // instead of failing every request.
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch { /* ignore it */ }
   }
   return out;
 }
 
+// The database keeps only a hash of the session cookie: someone who reads panel.db (or a
+// backup of it) can't sign in with what they find there.
+const sessionKey = (id) => crypto.createHash('sha256').update(String(id)).digest('hex');
+
 export function createSession(db, userId, req, res) {
   const id = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions(id, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(id, userId, Date.now() + SESSION_TTL_MS);
+    .run(sessionKey(id), userId, Date.now() + SESSION_TTL_MS);
   setCookie(req, res, id, SESSION_TTL_MS / 1000);
 }
 
 export function destroySession(db, req, res) {
   const id = parseCookies(req.headers.cookie)[COOKIE];
-  if (id) db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  if (id) db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionKey(id));
   setCookie(req, res, '', 0);
 }
 
@@ -87,7 +96,7 @@ export function sessionMiddleware(db) {
 
   return (req, _res, next) => {
     const id = parseCookies(req.headers.cookie)[COOKIE];
-    req.user = id ? find.get(id, Date.now()) ?? null : null;
+    req.user = id ? find.get(sessionKey(id), Date.now()) ?? null : null;
     next();
   };
 }

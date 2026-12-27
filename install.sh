@@ -172,6 +172,7 @@ fi
 
 step "Files"
 mkdir -p "$INSTALL_DIR/data" "$STACKS_DIR"
+chmod 700 "$INSTALL_DIR/data"   # database, secret key and setup code: only for root
 info "Panel:  $INSTALL_DIR"
 info "Stacks: $STACKS_DIR"
 

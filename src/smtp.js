@@ -78,6 +78,7 @@ export class SmtpError extends Error {
 export async function sendMail({ host, port, security = 'starttls', user = '', pass = '', insecure = false, from, to, subject, text, timeout = 20000 }) {
   const recipients = (Array.isArray(to) ? to : String(to).split(',')).map((x) => x.trim()).filter(Boolean);
   if (!host || !from || !recipients.length) throw new SmtpError('missing host, sender or recipient');
+  if (/[\r\n]/.test(from)) throw new SmtpError('line break in the sender');
   const tlsOpts = { servername: net.isIP(host) ? undefined : host, rejectUnauthorized: !insecure };
   let socket = await new Promise((resolve, reject) => {
     const s = security === 'tls'

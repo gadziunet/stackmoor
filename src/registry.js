@@ -54,10 +54,20 @@ export async function remoteDigest(ref) {
   const img = parseImageRef(ref);
   if (!img || img.pinned) return null;
   const url = `https://${apiHost(img.registry)}/v2/${img.repo}/manifests/${img.tag}`;
-  const headers = { Accept: ACCEPT };
+  let headers = { Accept: ACCEPT };
+  let method = 'HEAD';
+  // Some registries refuse HEAD (405): the same request as GET, with the same headers.
+  const send = async () => {
+    let r = await request(url, headers, method);
+    if (r.status === 405 && method === 'HEAD') {
+      method = 'GET';
+      r = await request(url, headers, method);
+    }
+    return r;
+  };
 
   try {
-    let res = await request(url, headers);
+    let res = await send();
     if (res.status === 401) {
       const ch = parseChallenge(res.headers.get('www-authenticate'));
       if (!ch) return null;
@@ -69,9 +79,9 @@ export async function remoteDigest(ref) {
       const body = await tokenRes.json();
       const token = body.token || body.access_token;
       if (!token) return null;
-      res = await request(url, { ...headers, Authorization: `Bearer ${token}` });
+      headers = { ...headers, Authorization: `Bearer ${token}` };
+      res = await send();
     }
-    if (res.status === 405) res = await request(url, headers, 'GET');
     if (!res.ok) return null;
     return res.headers.get('docker-content-digest');
   } catch {

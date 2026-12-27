@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeFileAtomic } from './safe-write.js';
 import { stringify, Document, YAMLSeq, YAMLMap } from 'yaml';
 import { docker, parseJsonLines } from './docker.js';
 import { getState, setState } from './db.js';
@@ -117,12 +118,7 @@ const OVERRIDE = 'compose.stackmoor.yaml';
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-const writeFile = (file, content, mode = 0o644) => {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, content, { mode });
-  fs.renameSync(tmp, file);
-};
+const writeFile = (file, content, mode = 0o644) => writeFileAtomic(file, content, mode);
 
 /**
  * Caddy goes with the panel: a release uses the Caddy image built for the same tag

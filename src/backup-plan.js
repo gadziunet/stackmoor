@@ -1,6 +1,6 @@
 // Pure helpers for backups (no Docker, no database) – easy to test.
 import path from 'node:path';
-import { NAME_RE } from './names.js';
+import { isStackName } from './names.js';
 
 // ---------- destinations ----------
 
@@ -272,7 +272,7 @@ export function snapshotStack(tags) {
   const tag = (tags || []).find((x) => String(x).startsWith('stack:'));
   if (tag === undefined) return null;
   const name = String(tag).slice(6);
-  return NAME_RE.test(name) ? name : false;
+  return isStackName(name) ? name : false;
 }
 
 /**

@@ -1,0 +1,102 @@
+// Fixes from the security review of 26.12.2026 (docs/security-26-12-2026.md).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isReservedName, isStackName } from '../src/names.js';
+import { writeFileAtomic, staysInside } from '../src/safe-write.js';
+import { snapshotStack } from '../src/backup-plan.js';
+import { openDb } from '../src/db.js';
+import { createSession, sessionMiddleware, destroySession } from '../src/auth.js';
+import { remoteDigest } from '../src/registry.js';
+import { cleanChannel } from '../src/notify.js';
+import { buildMessage, sendMail } from '../src/smtp.js';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sm-sec-'));
+
+test('S1: Stackmoor’s own project names are not stack names', () => {
+  for (const n of ['stackmoor', 'stackmoor-caddy', 'stackmoor-newt', 'stackmoor-vpn-home']) {
+    assert.equal(isReservedName(n), true, n);
+    assert.equal(isStackName(n), false, n);
+  }
+  for (const n of ['nextcloud', 'my-stackmoor', 'stackmoor_old', 'stackmoorx']) assert.equal(isStackName(n), true, n);
+  assert.equal(isStackName('../etc'), false);
+  assert.equal(snapshotStack(['stack:stackmoor']), false);
+  assert.equal(snapshotStack(['stack:nextcloud']), 'nextcloud');
+});
+
+test('S2: atomic writes never follow a planted link, links must stay in the folder', () => {
+  const dir = tmp();
+  const outside = path.join(tmp(), 'victim.txt');
+  fs.writeFileSync(outside, 'keep me');
+  // An old-style fixed temp name planted as a link changes nothing now.
+  fs.symlinkSync(outside, path.join(dir, `compose.yaml.tmp-${process.pid}`));
+  writeFileAtomic(path.join(dir, 'compose.yaml'), 'services: {}\n');
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'keep me');
+  assert.equal(fs.readFileSync(path.join(dir, 'compose.yaml'), 'utf8'), 'services: {}\n');
+  assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.tmp-') && !f.startsWith('compose.yaml.tmp-')).length, 0);
+
+  fs.symlinkSync(outside, path.join(dir, '.env'));
+  assert.equal(staysInside(dir, path.join(dir, '.env')), false);
+  fs.writeFileSync(path.join(dir, 'real.yaml'), 'x');
+  fs.symlinkSync(path.join(dir, 'real.yaml'), path.join(dir, 'linked.yaml'));
+  assert.equal(staysInside(dir, path.join(dir, 'linked.yaml')), true);
+  fs.symlinkSync('/nonexistent-dir/x', path.join(dir, 'dangling'));
+  assert.equal(staysInside(dir, path.join(dir, 'dangling')), false);
+  assert.equal(staysInside(dir, path.join(dir, 'not-there-yet')), true);
+});
+
+test('S5: database only for the owner, sessions stored as a hash', () => {
+  const file = path.join(tmp(), 'panel.db');
+  const db = openDb(file);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  db.prepare("INSERT INTO users(username, password_hash) VALUES ('admin', 'x')").run();
+  let cookie = '';
+  const res = { setHeader: (_k, v) => { cookie = v.split(';')[0]; } };
+  createSession(db, 1, { secure: false }, res);
+  const raw = cookie.split('=')[1];
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE id = ?').get(raw).n, 0);
+  const req = { headers: { cookie } };
+  sessionMiddleware(db)(req, {}, () => {});
+  assert.equal(req.user?.username, 'admin');
+  destroySession(db, req, res);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0);
+});
+
+test('D1: a broken cookie does not break the request', () => {
+  const db = openDb(path.join(tmp(), 'panel.db'));
+  const req = { headers: { cookie: 'other=%E0%A4%A; sm_session=abc' } };
+  assert.doesNotThrow(() => sessionMiddleware(db)(req, {}, () => {}));
+  assert.equal(req.user, null);
+});
+
+test('D2: no line breaks in the e-mail sender', async () => {
+  const base = { type: 'email', host: 'smtp.example.com', to: 'a@example.com' };
+  assert.throws(() => cleanChannel({ ...base, from: 'X\r\nBcc: evil@example.com\r\nY <a@example.com>' }), { key: 'nt.badFrom' });
+  assert.doesNotThrow(() => cleanChannel({ ...base, from: 'Stackmoor <panel@example.com>' }));
+  await assert.rejects(sendMail({ host: 'smtp.example.com', from: 'X\nBcc: e@example.com <a@example.com>', to: 'a@example.com', subject: 's', text: 't' }), /line break/);
+  assert.match(buildMessage({ from: 'panel@example.com', to: ['a@example.com'], subject: 's', text: 't' }), /^From: panel@example\.com\r?\n/m);
+});
+
+test('D10: a registry that refuses HEAD gets a GET with the token', async () => {
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    const method = opts.method || 'GET';
+    calls.push(`${method} ${opts.headers?.Authorization || '-'}`);
+    if (u.startsWith('https://auth.example.com/token')) return new Response(JSON.stringify({ token: 'T' }), { status: 200 });
+    if (opts.headers?.Authorization !== 'Bearer T') {
+      return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://auth.example.com/token",service="registry.example.com"' } });
+    }
+    if (method === 'HEAD') return new Response(null, { status: 405 });
+    return new Response('{}', { status: 200, headers: { 'docker-content-digest': 'sha256:abc' } });
+  };
+  try {
+    assert.equal(await remoteDigest('registry.example.com/team/app:1'), 'sha256:abc');
+    assert.deepEqual(calls.slice(-2), ['HEAD Bearer T', 'GET Bearer T']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

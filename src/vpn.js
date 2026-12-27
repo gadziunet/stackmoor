@@ -15,6 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from './safe-write.js';
 import { stringify } from 'yaml';
 import { docker } from './docker.js';
 import { getState, setState } from './db.js';
@@ -181,12 +182,7 @@ export function createVpn({ db, stacks, stacksDir, domains }) {
   const hooks = {}; // onState(name, 'up' | 'down') – for notifications
   const dirOf = (name) => path.join(baseDir, name);
 
-  const writeFile = (file, content, mode = 0o644) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, content, { mode });
-    fs.renameSync(tmp, file);
-  };
+  const writeFile = (file, content, mode = 0o644) => writeFileAtomic(file, content, mode);
 
   // ---------- stored data ----------
 

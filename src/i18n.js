@@ -23,6 +23,8 @@ const messages = {
     'internal': 'Internal panel error – see the container logs for details.',
 
     'stack.badName': 'The name may only contain lowercase letters, digits, "-" and "_" (e.g. "nextcloud").',
+    'stack.linkOutside': '{file} is a link to a file outside the stack folder. For safety Stackmoor does not read or write it – replace it with a normal file.',
+    'stack.reservedName': 'This name is reserved for Stackmoor itself ("stackmoor" and names starting with "stackmoor-"). Choose another one.',
     'stack.busy': 'Another operation is already running on this stack.',
     'stack.exists': 'A stack with this name already exists.',
     'stack.notFound': 'No such stack.',
@@ -256,6 +258,8 @@ const messages = {
     'internal': 'Wewnętrzny błąd panelu – szczegóły w logach kontenera.',
 
     'stack.badName': 'Nazwa może zawierać tylko małe litery, cyfry, "-" i "_" (np. "nextcloud").',
+    'stack.linkOutside': '{file} to dowiązanie do pliku poza folderem stacka. Dla bezpieczeństwa Stackmoor go nie czyta ani nie zapisuje – zamień je na zwykły plik.',
+    'stack.reservedName': 'Ta nazwa jest zarezerwowana dla samego Stackmoor („stackmoor” i nazwy zaczynające się od „stackmoor-”). Wybierz inną.',
     'stack.busy': 'Na tym stacku trwa już inna operacja.',
     'stack.exists': 'Stack o tej nazwie już istnieje.',
     'stack.notFound': 'Nie ma takiego stacka.',

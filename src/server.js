@@ -38,7 +38,9 @@ const config = {
   stacksDir: path.resolve(process.env.STACKS_DIR || '/opt/stacks'),
 };
 
-fs.mkdirSync(config.dataDir, { recursive: true });
+fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+// Only the panel may look into its data folder (database, secret key, setup code).
+try { fs.chmodSync(config.dataDir, 0o700); } catch { /* e.g. a read-only mount */ }
 fs.mkdirSync(config.stacksDir, { recursive: true });
 
 const db = openDb(path.join(config.dataDir, 'panel.db'));
@@ -291,7 +293,7 @@ app.post('/api/logout', (req, res) => {
 // database brings the old account back halfway through, so the status needs the code (or a login).
 
 
-app.get('/api/setup/restore/options', setupOnly, requireSetupCode, (_req, res) => {
+app.get('/api/setup/restore/options', loginRateLimit, setupOnly, requireSetupCode, (_req, res) => {
   res.json({ destinations: backups.publicConfig().destinations });
 });
 
@@ -299,14 +301,15 @@ app.post('/api/setup/restore/connect', loginRateLimit, setupOnly, requireSetupCo
   res.json({ runs: await backups.connectExisting(req.body || {}) });
 }));
 
-app.post('/api/setup/restore/start', setupOnly, requireSetupCode, wrap(async (req, res) => {
+app.post('/api/setup/restore/start', loginRateLimit, setupOnly, requireSetupCode, wrap(async (req, res) => {
   res.status(202).json(await backups.restoreServer(String(req.body?.run || ''), req.t));
 }));
 
 app.get('/api/setup/restore/status', (req, res) => {
   const st = backups.serverRestoreStatus();
   if (!st) return fail(req, res, 404, 'notFound'); // e.g. the panel restarted: nothing to follow
-  if (!req.user && !setupToken.check(req.get('X-Setup-Code'))) return fail(req, res, 403, 'setup.badCode');
+  // Polled every few seconds, so only a wrong code counts against the attempt limit.
+  if (!req.user && !setupToken.check(req.get('X-Setup-Code'))) return loginRateLimit(req, res, () => fail(req, res, 403, 'setup.badCode'));
   // After a good restore: the panel's own address from the restored settings, so the wizard can go there.
   res.json({ ...st, panelUrl: st.done && !st.error ? domains.panelUrl() || null : null });
 });
@@ -317,7 +320,7 @@ app.use('/api', (req, _res, next) => {
   next();
 });
 
-app.post('/api/password', wrap(async (req, res) => {
+app.post('/api/password', loginRateLimit, wrap(async (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!await verifyPassword(String(req.body.current || ''), user.password_hash)) {
     return fail(req, res, 400, 'password.wrongCurrent');

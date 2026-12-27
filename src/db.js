@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import Database from 'better-sqlite3';
 
 // Schema migrations. Append new ones at the end; never edit existing ones
@@ -88,6 +89,11 @@ const MIGRATIONS = [
   ALTER TABLE pangolin_routes ADD COLUMN kind TEXT NOT NULL DEFAULT 'stack';
   ALTER TABLE pangolin_routes ADD COLUMN proxy_id INTEGER;
   `,
+  // Sessions are stored as a SHA-256 hash of the cookie value from now on; old rows can't be
+  // told apart from hashes, so everyone signs in once more.
+  `
+  DELETE FROM sessions;
+  `,
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -120,6 +126,12 @@ export const DEFAULT_SETTINGS = {
 };
 
 export function openDb(file) {
+  // Only the panel (root) may read the database: it holds the sessions and settings.
+  // SQLite gives the -wal and -shm files the same mode as the database file.
+  if (!fs.existsSync(file)) fs.closeSync(fs.openSync(file, 'a', 0o600));
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+    try { fs.chmodSync(f, 0o600); } catch { /* not there yet */ }
+  }
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
