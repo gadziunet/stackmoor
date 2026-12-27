@@ -2,6 +2,15 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.19.3 (2026-12-27)
+
+Security fixes from the review of 26.12.2026 (`docs/security-26-12-2026.md`, items D5, D6, D7).
+
+### Security
+- **Proxies can't point at Caddy or Stackmoor.** `localhost`, `127.x`, `0.0.0.0`, link-local addresses (`169.254.x`, `fe80::`), `::1` and the names `stackmoor` / `stackmoor-…` are refused as a proxy's address, so a proxy can't publish Caddy's admin API or a cloud server's metadata service. `host.docker.internal` and LAN addresses work as before. Existing proxies are not changed.
+- **Pangolin only over https.** The Pangolin address and the Integration API address must start with `https://`, so the API key and the tunnel's secret never travel unencrypted. The saved settings keep working; the check runs when they are saved.
+- **Values from Pangolin's API are checked.** The site and Newt IDs, Newt's secret and resource IDs must have the expected format before they go into Newt's `.env` file or a request, and an unusual address from Pangolin is replaced with the one that was asked for before it goes into Caddy's config.
+
 ## 0.19.2 (2026-12-27)
 
 Security fixes from the review of 26.12.2026 (`docs/security-26-12-2026.md`, items S1, S2, S5, D1, D2, D4, D10).

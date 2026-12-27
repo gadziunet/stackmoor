@@ -10,7 +10,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 ## Do zrobienia
 
 - Bezpieczeństwo: poprawki średnie S3, S4, S6, S7, S8 z przeglądu (S1, S2, S5 zrobione w 0.19.2; port tunelu Caddy dostępny z sieci aplikacji, limit logowań przez Pangolina, akcje przerywane zamknięciem strony, limit pamięci logów, adres nasłuchu panelu) – szczegóły w [docs/security-26-12-2026.md](docs/security-26-12-2026.md) (dodano 2026-12-26)
-- Bezpieczeństwo: poprawki drobne D3, D5–D9, D11–D14 z tego samego przeglądu (D1, D2, D4, D10 zrobione w 0.19.2) – szczegóły w [docs/security-26-12-2026.md](docs/security-26-12-2026.md) (dodano 2026-12-26)
+- Bezpieczeństwo: poprawki drobne D3, D8, D9, D11–D14 z tego samego przeglądu (D1, D2, D4, D10 zrobione w 0.19.2; D5–D7 w 0.19.3) – szczegóły w [docs/security-26-12-2026.md](docs/security-26-12-2026.md) (dodano 2026-12-26)
 - Dalsze wzmocnienia: ściślejsze sprawdzanie konfiguracji VPN (WireGuard `.conf`) (z README, 2026-11-23)
 - Dalsze wzmocnienia: bezpieczniejszy zapis plików w folderach stacków (z README, 2026-11-23)
 - Więcej języków interfejsu (z README, 2026-11-23)
@@ -20,6 +20,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Zrobione
 
+- Bezpieczeństwo, grupa 2 (część): D5, D6, D7 z docs/security-26-12-2026.md; S3 i S4 osobno, do testu na serwerze (0.19.3, 2026-12-27)
 - Bezpieczeństwo, grupa 1: S1, S2, S5, D1, D2, D4, D10 z docs/security-26-12-2026.md (0.19.2, 2026-12-27)
 - Pangolin: przycisk „Otwórz aplikację” i karta „Adresy” odświeżają się same od razu po dodaniu lub usunięciu adresu publicznego (0.19.1, 2026-12-26)
 - Pangolin: panel otwarty przez adres Pangolina – „Otwórz aplikację” otwiera adres Pangolina aplikacji, a bez niego pokazuje komunikat, że aplikacja nie jest połączona z Pangolinem; w karcie „Adresy” szary napis „Pangolin” i pod nim adres publiczny (0.19.0, 2026-12-26)
