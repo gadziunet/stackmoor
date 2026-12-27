@@ -2,6 +2,21 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.19.2 (2026-12-27)
+
+Security fixes from the review of 26.12.2026 (`docs/security-26-12-2026.md`, items S1, S2, S5, D1, D2, D4, D10).
+
+### Security
+- **Reserved stack names.** `stackmoor` and names starting with `stackmoor-` (the panel, Caddy, Newt and VPN tunnels) can no longer be used for stacks, so a stack can't stop or remove Stackmoor's own containers. An existing folder with such a name is no longer listed as a stack.
+- **No following of planted links.** Files in a stack folder are written through a random temporary file created exclusively, so a symlink placed there by a container is never followed. `compose.yaml` and `.env` may be links only to files inside the stack folder, and data folders are created only inside it.
+- **Database only for root.** The data folder is now `700` and `panel.db` `600` (also set by `install.sh`). Sessions are stored as a SHA-256 hash, not the cookie value itself. **After the update everyone has to sign in once more.**
+- **A broken cookie** (e.g. set by an app on a sibling subdomain) no longer makes every request fail.
+- **E-mail sender:** a line break in the "From" field is refused, so no extra header lines can be added.
+- **Attempt limits** also on changing the password and in the restore steps of the setup wizard.
+
+### Fixes
+- Update checks: a registry that refuses `HEAD` now gets the `GET` with the login token, so it no longer always shows "unknown".
+
 ## 0.19.1 (2026-12-26)
 
 ### Pangolin
