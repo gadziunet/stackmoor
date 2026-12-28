@@ -1612,7 +1612,8 @@ async function renderStack(name) {
           <div id="pub-box"></div>`;
         publicCard(document.getElementById('pub-box'), { kind: 'stack', name, services: info.services || [], onChange: pangolinChanged });
         const read = () => {
-          rows = [...tab.querySelectorAll('.route-row')].map((el) => ({
+          // Only this card's rows: the Pangolin card below has a .route-row of its own.
+          rows = [...tab.querySelectorAll('#route-rows .route-row')].map((el) => ({
             subdomain: el.querySelector('.r-sub').value.trim().toLowerCase(),
             service: el.querySelector('.r-svc').value,
             port: Number(el.querySelector('.r-port').value),
