@@ -119,6 +119,7 @@ export const DEFAULT_SETTINGS = {
   httpsPort: 443,
   panelSubdomain: '',    // e.g. "stackmoor" -> the panel itself at stackmoor.<domain>
   panelDomainOnly: false, // true: opening the panel by IP redirects to the panel's domain
+  localRedirect: false,  // opened through Pangolin but at home: the browser goes to the local address
   serverIp: '',          // this server's address in the local network, for the *.<domain> record
   autoDnsRecord: true,   // create/update *.<domain> → serverIp through the DNS provider's API
   serverIpAuto: true,    // detect serverIp when the panel starts (and when the domain is saved)

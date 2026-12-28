@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openTargets, portHost, setupCodeFromHash, pangolinTargets, openChoice } from '../public/links.js';
+import { openTargets, portHost, setupCodeFromHash, pangolinTargets, openChoice, localPanelTarget, localReachable } from '../public/links.js';
 
 const containers = [{ ports: ['3001→3001/tcp', '8443→443/tcp', '53→53/udp'] }];
 
@@ -53,4 +53,31 @@ test('links: panel opened through Pangolin – the button opens the Pangolin add
   // opened locally: local addresses as before
   assert.deepEqual(openChoice({ pangolin: { viaPangolin: false, addresses: ['app.example.com'] } }, local), { urls: local, noPangolin: false });
   assert.deepEqual(openChoice(null, local), { urls: local, noPangolin: false });
+});
+
+const lp = { enabled: true, hostname: 'stackmoor.pangolin.example.com', pangolinHost: 'stackmoor.pangolin.example.com', localUrl: 'https://stackmoor.local.example.com' };
+
+test('local redirect: opened through Pangolin with the option on – the local address', () => {
+  assert.equal(localPanelTarget(lp), 'https://stackmoor.local.example.com');
+  assert.equal(localPanelTarget({ ...lp, hostname: 'StackMoor.Pangolin.Example.com' }), 'https://stackmoor.local.example.com');
+  assert.equal(localPanelTarget({ ...lp, localUrl: 'https://stackmoor.local.example.com:8443/' }), 'https://stackmoor.local.example.com:8443');
+});
+
+test('local redirect: off by default, and never on the local address itself (no loop)', () => {
+  assert.equal(localPanelTarget({ ...lp, enabled: false }), '');
+  assert.equal(localPanelTarget({ ...lp, hostname: 'stackmoor.local.example.com' }), '');
+  assert.equal(localPanelTarget({ ...lp, hostname: '192.168.1.10' }), '');
+});
+
+test('local redirect: nothing without a Pangolin address or an https local address', () => {
+  assert.equal(localPanelTarget({ ...lp, pangolinHost: undefined }), '');
+  assert.equal(localPanelTarget({ ...lp, localUrl: '' }), '');
+  assert.equal(localPanelTarget({ ...lp, localUrl: 'http://192.168.1.10:3000' }), '');
+});
+
+test('local redirect: reachable when the request goes through, not when it fails', async () => {
+  let asked = '';
+  assert.equal(await localReachable('https://stackmoor.local.example.com', { fetchFn: async (u, o) => { asked = u; assert.equal(o.mode, 'no-cors'); } }), true);
+  assert.equal(asked, 'https://stackmoor.local.example.com/api/state');
+  assert.equal(await localReachable('https://stackmoor.local.example.com', { fetchFn: async () => { throw new TypeError('Failed to fetch'); } }), false);
 });

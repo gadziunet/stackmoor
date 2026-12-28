@@ -55,3 +55,29 @@ export function setupCodeFromHash(hash) {
   const m = /^#setup=([A-Za-z0-9-]{1,40})$/.exec(String(hash || ''));
   return m ? m[1] : null;
 }
+
+/**
+ * "Go to the local address when at home": the panel's local address to try, or '' when the
+ * panel was not opened through its Pangolin address or the option is off. Used by the server
+ * (in /api/state) – the local page itself never redirects, so there is no loop.
+ */
+export function localPanelTarget({ enabled, hostname, pangolinHost, localUrl }) {
+  if (!enabled || !localUrl || !pangolinHost) return '';
+  if (String(hostname || '').toLowerCase() !== String(pangolinHost).toLowerCase()) return '';
+  if (!/^https:\/\//.test(localUrl)) return '';
+  return localUrl.replace(/\/+$/, '');
+}
+
+/**
+ * Is the panel's local address reachable from this browser (= we are in the home network)?
+ * A no-cors request: it fails when the name or address cannot be reached, or the certificate
+ * is wrong, and succeeds at home. Browsers may ask once for access to the local network.
+ */
+export async function localReachable(url, { fetchFn = fetch, timeoutMs = 3000 } = {}) {
+  try {
+    await fetchFn(`${url}/api/state`, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(timeoutMs) });
+    return true;
+  } catch {
+    return false;
+  }
+}

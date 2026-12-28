@@ -2,6 +2,11 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## Unreleased
+
+### Added
+- **At home, go to the local address.** A new option in Network → Pangolin, in the card of the panel's public address: when the panel is opened through its Pangolin address, the browser checks for about 3 seconds whether the panel's local address (e.g. `https://stackmoor.local.example.com`) answers. If it does, you are in the home network and the panel moves to the local address (which has its own login). Off by default. Needs the panel's local domain. Chrome and Edge ask once for permission to access devices on the local network; without it the panel stays on the Pangolin address.
+
 ## 0.19.4 (2026-12-27)
 
 Security fixes from the review of 26.12.2026 (`docs/security-26-12-2026.md`, items S3, S4).

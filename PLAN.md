@@ -4,7 +4,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 
 ## Pomysły
 
-- Pangolin: „Otwórz aplikację” sam wybiera adres – w sieci lokalnej (przeglądarka po cichu sprawdza lokalny adres panelu, np. panel.local.example.com, ok. 1–2 s, wynik zapamiętany) otwiera adres lokalny, poza domem adres z Pangolina. Tylko lokalna domena po https; Chrome/Edge raz pytają o dostęp do sieci lokalnej. Później może też przekierowanie całego panelu (osobne logowanie) (dodano 2026-12-26)
+- Pangolin: „Otwórz aplikację” sam wybiera adres – w sieci lokalnej (przeglądarka po cichu sprawdza lokalny adres panelu, np. panel.local.example.com, ok. 1–2 s, wynik zapamiętany) otwiera adres lokalny, poza domem adres z Pangolina. Tylko lokalna domena po https; Chrome/Edge raz pytają o dostęp do sieci lokalnej. Później może też przekierowanie całego panelu (osobne logowanie) (dodano 2026-12-26; przekierowanie całego panelu przeniesione do „W trakcie” 2026-12-28)
 - Test, który pilnuje, żeby wersja w `package.json` zgadzała się z najnowszym wydaniem (dodano 2026-11-23)
 
 ## Do zrobienia
@@ -17,6 +17,8 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 - Szablon Unraid w Community Apps (z README, 2026-11-23)
 
 ## W trakcie
+
+- Pangolin: panel otwarty przez adres Pangolina sam przechodzi na adres lokalny, gdy jesteś w sieci domowej – przeglądarka przez ok. 3 s sprawdza lokalny adres panelu (np. panel.local.example.com). Przełącznik w karcie adresu publicznego panelu, domyślnie wyłączony, z informacją o zgodzie Chrome/Edge na dostęp do sieci lokalnej (2026-12-28)
 
 ## Zrobione
 

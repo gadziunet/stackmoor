@@ -1,6 +1,6 @@
 // Stackmoor UI – no framework, no build step.
 import { t, lang, setLang, LANGS } from './i18n.js';
-import { openTargets as buildTargets, openChoice, pangolinTargets, setupCodeFromHash } from './links.js';
+import { openTargets as buildTargets, openChoice, pangolinTargets, setupCodeFromHash, localReachable } from './links.js';
 
 const app = document.getElementById('app');
 const state = { user: null, needsSetup: false, stacks: [], refreshTimer: null, abort: null, version: '' };
@@ -2149,6 +2149,12 @@ async function publicCard(box, o) {
     : `<label class="check"><input type="checkbox" class="pub-sso" ${r.sso ? 'checked' : ''}> ${t('pg.login')}</label>`}
           <button type="button" class="btn danger pub-del">${t('nt.delete')}</button>
         </div>`).join('')}</div>` : `<p class="hint">${t('pg.noPublic')}</p>`}
+      ${kind === 'panel' && d.routes.length ? `
+      <div class="field" style="margin-top:14px">
+        <label class="check"><input type="checkbox" class="pub-local" ${d.localRedirect ? 'checked' : ''} ${d.localUrl ? '' : 'disabled'}> <span>${t('pg.panel.localRedirect')}</span></label>
+        <p class="hint">${d.localUrl ? t('pg.panel.localRedirectHint', { url: esc(d.localUrl.replace(/^https:\/\//, '')) }) : t('pg.panel.localRedirectNoDomain')}</p>
+        <div class="notice">${t('pg.panel.localRedirectConsent')}</div>
+      </div>` : ''}
       ${!showForm ? '' : !doms.length ? `<div class="notice warn">${t('pg.noDomains')}</div>` : `
       <form class="nt-form pub-form" style="margin-top:14px">
         <h3>${t('pg.addPublic')}</h3>
@@ -2168,6 +2174,12 @@ async function publicCard(box, o) {
     </div>`;
   const $ = (sel) => box.querySelector(sel);
   const refresh = () => publicCard(box, o);
+  $('.pub-local')?.addEventListener('change', async (e) => {
+    try { await api('PUT', '/api/settings', { localRedirect: e.target.checked }); toast(t('set.saved')); } catch (err) {
+      e.target.checked = !e.target.checked;
+      $('.pub-list-out').innerHTML = errorBox(err);
+    }
+  });
   $('.pub-svc')?.addEventListener('change', (e) => {
     $('.pub-port').value = services.find((x) => x.name === e.target.value)?.ports?.[0] || '';
   });
@@ -3963,6 +3975,11 @@ async function boot() {
     state.refreshTimer = setInterval(refreshStacks, 10_000);
   }
   render();
+  // Opened through Pangolin with "go to the local address at home" on: if the local address
+  // answers, we are at home – go there (it has its own login, so the page may ask to log in).
+  if (s.localPanel) {
+    localReachable(s.localPanel).then((ok) => { if (ok) location.replace(`${s.localPanel}/${location.hash}`); });
+  }
   // Opened (or reloaded) while a self-update is still running: keep waiting for the new panel.
   if (state.user && state.updating) {
     const p = state.updates?.panel;

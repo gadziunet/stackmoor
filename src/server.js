@@ -28,6 +28,7 @@ import { createCleanup } from './cleanup.js';
 import { createNotifier, createStackWatch, telegramChats, EVENTS, TYPES } from './notify.js';
 import { createPangolin } from './pangolin.js';
 import { createSetupToken } from './setup-token.js';
+import { localPanelTarget } from '../public/links.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -244,6 +245,16 @@ const errorText = (req, err) => (err instanceof UserError ? req.t(err.key, err.v
 
 // ---------- account ----------
 
+/** The local address to try when the panel was opened through Pangolin (see links.js). */
+function localPanelOf(req) {
+  const s = getSettings(db);
+  if (!s.localRedirect) return {};
+  const localPanel = localPanelTarget({
+    enabled: true, hostname: req.hostname, pangolinHost: pangolin.panelRoute()?.fullDomain, localUrl: domains.panelUrl(s),
+  });
+  return localPanel ? { localPanel } : {};
+}
+
 app.get('/api/state', (req, res) => {
   res.json({
     needsSetup: !hasUsers(),
@@ -254,6 +265,8 @@ app.get('/api/state', (req, res) => {
     starting,
     ...(req.user ? { updating: updates.applying() } : {}),
     ...(req.user ? { stacksDir: config.stacksDir, stacksDirOk: stacksDirOk } : {}),
+    // Only through the panel's Pangolin address (behind Pangolin's login) and with the option on.
+    ...localPanelOf(req),
   });
 });
 
@@ -346,7 +359,7 @@ app.put('/api/settings', (req, res) => {
       patch[key] = n;
     }
   }
-  for (const key of ['updateCheck', 'updateCheckStacks']) {
+  for (const key of ['updateCheck', 'updateCheckStacks', 'localRedirect']) {
     if (req.body[key] !== undefined) patch[key] = Boolean(req.body[key]);
   }
   if (req.body.updateInterval !== undefined) {
@@ -580,7 +593,11 @@ const publicFor = async (routes) => {
 };
 app.get('/api/proxies/:id/public', wrap(async (req, res) => res.json(await publicFor(pangolin.proxyRoutes(Number(req.params.id))))));
 app.post('/api/proxies/:id/public', wrap(async (req, res) => res.json(await pangolin.addProxyRoute(Number(req.params.id), req.body || {}))));
-app.get('/api/pangolin/panel', wrap(async (_req, res) => { const p = pangolin.panelRoute(); res.json(await publicFor(p ? [p] : [])); }));
+app.get('/api/pangolin/panel', wrap(async (_req, res) => {
+  const p = pangolin.panelRoute();
+  const s = getSettings(db);
+  res.json({ ...await publicFor(p ? [p] : []), localRedirect: Boolean(s.localRedirect), localUrl: domains.panelUrl(s) || '' });
+}));
 app.post('/api/pangolin/panel', wrap(async (req, res) => res.json(await pangolin.addPanelRoute(req.body || {}))));
 app.put('/api/pangolin/routes/:id', wrap(async (req, res) => res.json(await pangolin.setSso(Number(req.params.id), req.body?.sso))));
 app.delete('/api/pangolin/routes/:id', wrap(async (req, res) => { await pangolin.removeRoute(Number(req.params.id)); res.json({ ok: true }); }));
