@@ -2,7 +2,9 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
-## Unreleased
+## 0.19.5 (2026-12-28)
+
+A fix for the Domain tab of stacks.
 
 ### Fixed
 - **Stack → Domain: changing or removing an address works again with Pangolin connected.** When the stack had no public address yet, the "New public address" form below also counted as an address row, so "Save" and ✕ stopped with a script error and nothing changed.
