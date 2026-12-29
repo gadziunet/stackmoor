@@ -2,7 +2,7 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
-## 0.19.6 (2026-12-29)
+## 0.20.0 (2026-12-29)
 
 Logins to private image registries, and a security fix from the review of 26.12.2026 (`docs/security-26-12-2026.md`, item D9).
 
