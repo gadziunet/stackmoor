@@ -7,6 +7,11 @@ const ENV = {
   COMPOSE_STATUS_STDOUT: '1',
 };
 
+/** The panel's own Docker config folder (logins to private registries, src/registries.js). */
+export function setDockerConfig(dir) {
+  ENV.DOCKER_CONFIG = dir;
+}
+
 /**
  * Runs `docker ...` without a shell (arguments as an array,
  * so stack names etc. cannot inject commands).

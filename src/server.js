@@ -28,6 +28,7 @@ import { createCleanup } from './cleanup.js';
 import { createNotifier, createStackWatch, telegramChats, EVENTS, TYPES } from './notify.js';
 import { createPangolin } from './pangolin.js';
 import { createSetupToken } from './setup-token.js';
+import { initRegistries } from './registries.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -45,6 +46,8 @@ fs.mkdirSync(config.stacksDir, { recursive: true });
 
 const db = openDb(path.join(config.dataDir, 'panel.db'));
 initSecrets(config.dataDir);
+// Logins to private image registries: the panel's own Docker config, before any `docker` call.
+const registries = initRegistries({ db, dataDir: config.dataDir });
 const stacksDirOk = stacksDirMounted(config.stacksDir);
 if (!stacksDirOk) {
   console.warn(`WARNING: ${config.stacksDir} is not mounted from the host – mount it at the same path and set STACKS_DIR.`);
@@ -584,6 +587,17 @@ app.get('/api/pangolin/panel', wrap(async (_req, res) => { const p = pangolin.pa
 app.post('/api/pangolin/panel', wrap(async (req, res) => res.json(await pangolin.addPanelRoute(req.body || {}))));
 app.put('/api/pangolin/routes/:id', wrap(async (req, res) => res.json(await pangolin.setSso(Number(req.params.id), req.body?.sso))));
 app.delete('/api/pangolin/routes/:id', wrap(async (req, res) => { await pangolin.removeRoute(Number(req.params.id)); res.json({ ok: true }); }));
+
+// ---------- private image registries ----------
+
+app.get('/api/registries', (_req, res) => res.json({ registries: registries.list() }));
+app.post('/api/registries', (req, res) => res.status(201).json({ registries: registries.save(req.body || {}) }));
+app.put('/api/registries/:host', (req, res) => res.json({ registries: registries.save(req.body || {}, req.params.host) }));
+app.delete('/api/registries/:host', (req, res) => res.json({ registries: registries.remove(req.params.host) }));
+app.post('/api/registries/check', wrap(async (req, res) => {
+  const r = await registries.test(req.body || {});
+  res.json({ ...r, registries: registries.list() });
+}));
 
 // ---------- notifications ----------
 

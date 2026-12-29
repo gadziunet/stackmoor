@@ -2,9 +2,14 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
-## 0.19.6 (2026-12-29)
+## 0.20.0 (2026-12-29)
 
-A security fix from the review of 26.12.2026 (`docs/security-26-12-2026.md`, item D9).
+Logins to private image registries, and a security fix from the review of 26.12.2026 (`docs/security-26-12-2026.md`, item D9).
+
+### Added
+- **Settings → Image registries.** Logins for private registries: GitHub Container Registry, Docker Hub, GitLab or your own (e.g. `registry.example.com:5000`), with a username and a token or password. The token is stored encrypted, like DNS keys, and shown only masked. **Check login** asks the registry the same way `docker login` does. A token that can only read is enough (on GitHub: `read:packages`).
+- Pulls and starts (`docker compose pull` / `up`, also automatic updates) use these logins through the panel's own Docker config (`data/docker/config.json`, mode `600`, folder `700`), so `compose.yaml` stays as it is. The token never goes on a command line or into a log.
+- Update checks read private images with the saved login too, instead of skipping them. This way an app from a private git repo can run from an image built by GitHub Actions.
 
 ### Security
 - **Notifications don't follow redirects or show the answer.** A webhook or ntfy server that answers with a redirect gets an error ("redirect not followed") instead of being followed, and when it answers with an error only the HTTP status is shown, not the page it sent back. So the notification settings can't be used to read pages on the panel's network. Telegram and Pushover still show their error text (e.g. "chat not found"). Addresses in the local network (ntfy, SMTP, S3/MinIO) keep working.

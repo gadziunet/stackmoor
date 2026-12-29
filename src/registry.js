@@ -1,6 +1,15 @@
 // Reads the current digest of an image tag straight from its registry (Docker Hub, GHCR,
 // lscr.io, quay.io, ...) using the standard Registry v2 API. HEAD requests do not count
-// against Docker Hub pull limits. Private registries that need credentials are skipped.
+// against Docker Hub pull limits. Private registries are read with the logins saved in
+// Settings (src/registries.js); without a login they are skipped.
+import { UserError } from './errors.js';
+
+let credentialsFor = () => null;
+/** fn(registry) -> { user, token } | null, e.g. registries.credentialsFor. */
+export function useCredentials(fn) {
+  credentialsFor = typeof fn === 'function' ? fn : () => null;
+}
+const basic = (c) => `Basic ${Buffer.from(`${c.user}:${c.token}`).toString('base64')}`;
 
 const ACCEPT = [
   'application/vnd.oci.image.index.v1+json',
@@ -88,6 +97,70 @@ export async function readJsonLimited(res, max = MAX_TOKEN_BYTES) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+/**
+ * A token from the address the registry named in its 401 answer. That address comes from the
+ * registry: only https, no redirects, a small answer. With a login it is sent as Basic auth,
+ * the way `docker login` does it.
+ */
+async function bearerToken(ch, scope, creds) {
+  if (!ch) return null;
+  const t = new URL(ch.realm);
+  if (t.protocol !== 'https:') return null;
+  if (ch.service) t.searchParams.set('service', ch.service);
+  if (scope) t.searchParams.set('scope', ch.scope || scope);
+  if (creds) t.searchParams.set('account', creds.user);
+  const tokenRes = await fetch(t, {
+    headers: creds ? { Authorization: basic(creds) } : {},
+    redirect: 'manual',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!tokenRes.ok) {
+    await tokenRes.body?.cancel().catch(() => {});
+    if (creds && (tokenRes.status === 401 || tokenRes.status === 403)) throw new UserError('reg.badLogin');
+    return null;
+  }
+  const body = await readJsonLimited(tokenRes);
+  return body.token || body.access_token || null;
+}
+
+/**
+ * "Check login" in Settings: asks the registry's /v2/ with the login, as `docker login` does.
+ * Resolves when the login works; throws a UserError (reg.badLogin, reg.unreachable) otherwise.
+ */
+export async function checkLogin({ host, user, token }) {
+  const creds = { user, token };
+  const url = `https://${apiHost(host)}/v2/`;
+  let res;
+  try {
+    res = await request(url, {}, 'GET');
+  } catch {
+    throw new UserError('reg.unreachable', { host });
+  }
+  await res.body?.cancel().catch(() => {});
+  if (res.status !== 401) {
+    if (res.ok) return true; // open registry: nothing to log in to, pulls work anyway
+    throw new UserError('reg.unreachable', { host });
+  }
+  const auth = res.headers.get('www-authenticate');
+  try {
+    if (/^basic\b/i.test(String(auth))) {
+      const r = await request(url, { Authorization: basic(creds) }, 'GET');
+      await r.body?.cancel().catch(() => {});
+      if (r.ok) return true;
+      if (r.status === 401 || r.status === 403) throw new UserError('reg.badLogin');
+      throw new UserError('reg.unreachable', { host });
+    }
+    const ch = parseChallenge(auth);
+    if (!ch) throw new UserError('reg.unreachable', { host });
+    if (new URL(ch.realm).protocol !== 'https:') throw new UserError('reg.notHttps', { host });
+    if (await bearerToken(ch, '', creds)) return true;
+    throw new UserError('reg.unreachable', { host });
+  } catch (err) {
+    if (err instanceof UserError) throw err;
+    throw new UserError('reg.unreachable', { host });
+  }
+}
+
 /** Remote digest for an image tag, or null if it can't be read (private, offline, unknown). */
 export async function remoteDigest(ref) {
   const img = parseImageRef(ref);
@@ -110,22 +183,16 @@ export async function remoteDigest(ref) {
     let res = await send();
     if (res.status === 401) {
       await res.body?.cancel().catch(() => {});
-      const ch = parseChallenge(res.headers.get('www-authenticate'));
-      if (!ch) return null;
-      const t = new URL(ch.realm);
-      // The token address comes from the registry's answer: only https, no redirects.
-      if (t.protocol !== 'https:') return null;
-      if (ch.service) t.searchParams.set('service', ch.service);
-      t.searchParams.set('scope', ch.scope || `repository:${img.repo}:pull`);
-      const tokenRes = await fetch(t, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
-      if (!tokenRes.ok) {
-        await tokenRes.body?.cancel().catch(() => {});
-        return null;
+      const creds = credentialsFor(img.registry);
+      const auth = res.headers.get('www-authenticate');
+      if (creds && /^basic\b/i.test(String(auth))) {
+        // A registry with a plain password (e.g. registry:2 with htpasswd on the LAN).
+        headers = { ...headers, Authorization: basic(creds) };
+      } else {
+        const token = await bearerToken(parseChallenge(auth), `repository:${img.repo}:pull`, creds);
+        if (!token) return null;
+        headers = { ...headers, Authorization: `Bearer ${token}` };
       }
-      const body = await readJsonLimited(tokenRes);
-      const token = body.token || body.access_token;
-      if (!token) return null;
-      headers = { ...headers, Authorization: `Bearer ${token}` };
       res = await send();
     }
     // Only the header is needed: the manifest itself (after a GET) is not read.

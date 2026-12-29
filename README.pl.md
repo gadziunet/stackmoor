@@ -33,6 +33,7 @@ Ponowne uruchomienie tego samego polecenia aktualizuje panel. Opcjonalnie: `curl
 - automatyczne aktualizacje stacków w wybrane dni (domyślnie wyłączone): najpierw kopia, powrót do poprzednich obrazów, gdy nowe się nie uruchomią, i jedno kliknięcie, żeby przywrócić stan sprzed aktualizacji – obrazy, pliki i bazy danych, jak w Cloudronie
 - restart serwera z panelu albo według harmonogramu; stacki, które działały, uruchamiają się ponownie – także te bez `restart:`
 - powiadomienia e-mailem, przez Telegram, ntfy, Pushover albo webhook – np. gdy nie uda się kopia, stack przestanie działać albo padnie VPN
+- logowanie do prywatnych rejestrów obrazów (GHCR, Docker Hub, GitLab, własny) w Ustawieniach, używane przy pobieraniu obrazów i sprawdzaniu aktualizacji – np. dla aplikacji budowanej z prywatnego repo przez GitHub Actions
 - publiczne adresy przez Twojego Pangolina – panel sam tworzy site, uruchamia Newt i dodaje zasoby
 - strona „uruchamia się” zamiast kręcącego się kółka, gdy panel, aplikacja albo serwer za proxy startuje po restarcie lub aktualizacji
 - zabezpieczony od początku: jednorazowy kod instalacyjny, limit logowania nie do obejścia podrobionymi nagłówkami, nagłówki bezpieczeństwa (CSP, zakaz osadzania), sprawdzane przywracanie
@@ -123,6 +124,7 @@ To, co idzie tunelem, wynika z `AllowedIPs` w Twoim pliku. **Blokada (kill switc
 - [x] Przywracanie jak w Cloudronie (0.14): kopie zapisują dokładne obrazy, przywrócenie sprowadza obrazy, pliki i bazy danych; *Przywróć stan sprzed aktualizacji* po nieudanej automatycznej aktualizacji; instalator wypisuje link, który sam wpisuje kod instalacyjny
 - [x] Pulpit na całą szerokość okna; Express 5 i better-sqlite3 13 (0.15)
 - [x] Zasoby: procesor, pamięć RAM, miejsce na dysku i zużycie każdej aplikacji; zwalnianie miejsca: stare obrazy, pamięć budowania, pliki tymczasowe, kosz (0.16)
+- [x] Logowanie do prywatnych rejestrów obrazów (0.20.0)
 - [ ] Dalsze wzmocnienia: ściślejsze sprawdzanie konfiguracji VPN, bezpieczniejszy zapis plików w folderach stacków
 - [ ] Więcej języków interfejsu
 - [ ] Szablon Unraid w Community Apps

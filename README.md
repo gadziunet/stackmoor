@@ -33,6 +33,7 @@ Run the same command again to update. Optional settings: `curl ... | sudo PORT=8
 - automatic stack updates on chosen days (off by default): backup first, back to the previous images if the new ones don't start, and one click to restore the state before the update – images, files and databases, like in Cloudron
 - restart the server from the panel or on a schedule; stacks that were running start again – also those without `restart:`
 - notifications by e-mail, Telegram, ntfy, Pushover or webhook – e.g. when a backup fails, a stack stops or the VPN goes down
+- logins to private image registries (GHCR, Docker Hub, GitLab, your own) in Settings, used for pulls and update checks – e.g. for an app built from a private repo by GitHub Actions
 - public addresses through your own Pangolin – the panel creates the site, runs Newt and adds resources by itself
 - a "starting" page instead of a spinning browser while the panel, an app or a proxy target comes up after a reboot or an update
 - hardened by default: one-time setup code, login limit that can't be bypassed with forged headers, security headers (CSP, no framing), checked restores
@@ -114,6 +115,7 @@ What goes through the tunnel follows `AllowedIPs` in your file. **Kill switch is
 - [x] Restore like Cloudron (0.14): backups record the exact images, a restore brings back images, files and databases; *Restore the state before the update* after a failed automatic update; the installer prints a link that fills in the setup code
 - [x] Dashboard across the whole window; Express 5 and better-sqlite3 13 (0.15)
 - [x] Resources: CPU, memory, disk space and how much each app uses; freeing up space: old images, build cache, temporary files, trash (0.16)
+- [x] Logins to private image registries (0.20.0)
 - [ ] More hardening: stricter VPN config checks, safer file writes in stack folders
 - [ ] More interface languages
 - [ ] Unraid Community Apps template
