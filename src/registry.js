@@ -45,8 +45,47 @@ export function parseChallenge(header) {
   return out.realm ? out : null;
 }
 
+const MAX_REDIRECTS = 3;
+const MAX_TOKEN_BYTES = 64 * 1024;
+
+// Redirects are followed by hand: only to https, at most a few, and the token is not sent
+// to another host. A registry's answer could otherwise lead the panel to http addresses.
 async function request(url, headers, method = 'HEAD') {
-  return fetch(url, { method, headers, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+  let u = new URL(url);
+  let h = headers;
+  for (let i = 0; ; i++) {
+    const res = await fetch(u, { method, headers: h, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    if (!loc) return res;
+    await res.body?.cancel().catch(() => {});
+    const next = new URL(loc, u);
+    if (next.protocol !== 'https:' || i >= MAX_REDIRECTS) throw new Error('redirect refused');
+    if (next.origin !== u.origin) {
+      const { Authorization, ...rest } = h;
+      h = rest;
+    }
+    u = next;
+  }
+}
+
+/** Reads a JSON body of at most `max` bytes (a token answer is small). */
+export async function readJsonLimited(res, max = MAX_TOKEN_BYTES) {
+  if (Number(res.headers.get('content-length')) > max) throw new Error('response too large');
+  const reader = res.body?.getReader();
+  if (!reader) return {};
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new Error('response too large');
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
 /** Remote digest for an image tag, or null if it can't be read (private, offline, unknown). */
@@ -60,6 +99,7 @@ export async function remoteDigest(ref) {
   const send = async () => {
     let r = await request(url, headers, method);
     if (r.status === 405 && method === 'HEAD') {
+      await r.body?.cancel().catch(() => {});
       method = 'GET';
       r = await request(url, headers, method);
     }
@@ -69,19 +109,27 @@ export async function remoteDigest(ref) {
   try {
     let res = await send();
     if (res.status === 401) {
+      await res.body?.cancel().catch(() => {});
       const ch = parseChallenge(res.headers.get('www-authenticate'));
       if (!ch) return null;
       const t = new URL(ch.realm);
+      // The token address comes from the registry's answer: only https, no redirects.
+      if (t.protocol !== 'https:') return null;
       if (ch.service) t.searchParams.set('service', ch.service);
       t.searchParams.set('scope', ch.scope || `repository:${img.repo}:pull`);
-      const tokenRes = await fetch(t, { signal: AbortSignal.timeout(15000) });
-      if (!tokenRes.ok) return null;
-      const body = await tokenRes.json();
+      const tokenRes = await fetch(t, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+      if (!tokenRes.ok) {
+        await tokenRes.body?.cancel().catch(() => {});
+        return null;
+      }
+      const body = await readJsonLimited(tokenRes);
       const token = body.token || body.access_token;
       if (!token) return null;
       headers = { ...headers, Authorization: `Bearer ${token}` };
       res = await send();
     }
+    // Only the header is needed: the manifest itself (after a GET) is not read.
+    await res.body?.cancel().catch(() => {});
     if (!res.ok) return null;
     return res.headers.get('docker-content-digest');
   } catch {

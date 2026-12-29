@@ -58,7 +58,7 @@ test('each channel type sends the right request', async () => {
   assert.equal(mail.pass, 'p');
 
   const failing = async () => ({ ok: false, status: 401, text: async () => 'Unauthorized' });
-  await assert.rejects(deliver({ type: 'webhook', config: {}, secrets: { url: 'https://x.example.com' } }, msg, { fetchFn: failing }), /HTTP 401: Unauthorized/);
+  await assert.rejects(deliver({ type: 'webhook', config: {}, secrets: { url: 'https://x.example.com' } }, msg, { fetchFn: failing }), /^Error: HTTP 401$/);
 });
 
 test('events go to every enabled channel, once, with retries and a history', async () => {

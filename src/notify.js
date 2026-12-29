@@ -91,15 +91,23 @@ const escHtml = (s) => String(s).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<':
 const PRIORITY = { error: { ntfy: 4, pushover: 1 }, warn: { ntfy: 4, pushover: 0 }, info: { ntfy: 3, pushover: 0 }, ok: { ntfy: 3, pushover: 0 } };
 const TAG = { error: 'rotating_light', warn: 'warning', info: 'information_source', ok: 'white_check_mark' };
 
-async function post(fetchFn, url, { json, form, headers = {} }) {
+// Redirects are not followed, and the answer of an address the user typed (webhook, ntfy) is
+// not shown: otherwise the settings could be used to read pages on the panel's network.
+// Only the fixed services (Telegram, Pushover) get their error text shown.
+async function post(fetchFn, url, { json, form, headers = {}, showBody = false }) {
   const res = await fetchFn(url, {
     method: 'POST',
     headers: { ...(json ? { 'Content-Type': 'application/json' } : { 'Content-Type': 'application/x-www-form-urlencoded' }), ...headers },
     body: json ? JSON.stringify(json) : new URLSearchParams(form).toString(),
+    redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   });
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel?.().catch(() => {});
+    throw new Error(`HTTP ${res.status} (redirect not followed)`);
+  }
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
+    const text = showBody ? await res.text().catch(() => '') : (await res.body?.cancel?.().catch(() => {}), '');
     throw new Error(`HTTP ${res.status}${text ? `: ${text.slice(0, 160)}` : ''}`);
   }
   return res;
@@ -118,6 +126,7 @@ export async function deliver(ch, msg, { fetchFn = fetch, sendMail = smtpSend } 
     case 'telegram': {
       const res = await post(fetchFn, `https://api.telegram.org/bot${s.token}/sendMessage`, {
         json: { chat_id: c.chatId, text: `<b>${escHtml(msg.title)}</b>\n${escHtml(msg.body)}`, parse_mode: 'HTML', disable_web_page_preview: true },
+        showBody: true,
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok === false) throw new Error(data.description || 'Telegram error');
@@ -131,6 +140,7 @@ export async function deliver(ch, msg, { fetchFn = fetch, sendMail = smtpSend } 
     case 'pushover':
       return post(fetchFn, 'https://api.pushover.net/1/messages.json', {
         form: { token: s.token, user: s.user, title: msg.title, message: msg.body, priority: String(p.pushover) },
+        showBody: true,
       });
     case 'webhook':
       // text/content make it work with Slack, Mattermost and Discord webhooks too.
