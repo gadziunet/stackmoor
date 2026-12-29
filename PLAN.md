@@ -5,6 +5,7 @@ Pomysły i plany Stackmoor. Zasady prowadzenia tego pliku są w [CLAUDE.md](CLAU
 ## Pomysły
 
 - Pangolin: „Otwórz aplikację” sam wybiera adres – w sieci lokalnej (przeglądarka po cichu sprawdza lokalny adres panelu, np. panel.local.example.com, ok. 1–2 s, wynik zapamiętany) otwiera adres lokalny, poza domem adres z Pangolina. Tylko lokalna domena po https; Chrome/Edge raz pytają o dostęp do sieci lokalnej. Później może też przekierowanie całego panelu (osobne logowanie) (dodano 2026-12-26)
+- Logowanie do prywatnych rejestrów obrazów: w Ustawieniach sekcja „Rejestry obrazów” (adres np. ghcr.io lub registry.example.com, użytkownik, token lub hasło widoczne tylko jako maska, przycisk „Sprawdź logowanie”). Token zaszyfrowany w bazie jak klucze DNS; panel przed `docker compose pull`/`up` tworzy własny `config.json` (uprawnienia `600`) i ustawia `DOCKER_CONFIG`, więc `compose.yaml` zostaje bez zmian. Sprawdzanie aktualizacji (`src/registry.js`) też używa tych danych zamiast pomijać prywatne rejestry. Token nigdy w linii poleceń ani w logach; zalecany token tylko do odczytu (np. `read:packages`). Dzięki temu prywatne repo git obsłużymy przez obraz budowany w GitHub Actions (dodano 2026-12-29)
 - Test, który pilnuje, żeby wersja w `package.json` zgadzała się z najnowszym wydaniem (dodano 2026-11-23)
 
 ## Do zrobienia
