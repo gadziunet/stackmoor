@@ -1768,7 +1768,7 @@ function revealActiveTab(nav, smooth = false) {
   nav.scrollTo({ left: Math.max(0, left), behavior: smooth ? 'smooth' : 'auto' });
 }
 
-const SETTINGS_TABS = ['panel', 'updates', 'server', 'notify', 'folders'];
+const SETTINGS_TABS = ['panel', 'updates', 'server', 'notify', 'registries', 'folders'];
 
 async function renderSettings(tab = 'panel') {
   if (!SETTINGS_TABS.includes(tab)) tab = 'panel';
@@ -1782,6 +1782,7 @@ async function renderSettings(tab = 'panel') {
     if (tab === 'panel') return await settingsPanel(body);
     if (tab === 'server') return await settingsServer(body);
     if (tab === 'notify') return await settingsNotify(body);
+    if (tab === 'registries') return await settingsRegistries(body);
     const s = await api('GET', '/api/settings');
     if (route().tab !== tab) return;
     (tab === 'updates' ? settingsUpdates : settingsGeneral)(body, s);
@@ -2699,6 +2700,126 @@ async function settingsNotify(body, d = null) {
       document.getElementById('nt-prefs-out').innerHTML = errorBox(err);
     }
   });
+}
+
+// ---------- private image registries ----------
+
+async function settingsRegistries(body, list = null) {
+  if (!list) {
+    try {
+      list = (await api('GET', '/api/registries')).registries;
+    } catch (err) {
+      body.innerHTML = errorBox(err);
+      return;
+    }
+  }
+  if (route().tab !== 'registries') return;
+  const badge = (r) => (r.ok === true ? `<span class="badge running">${t('reg.okBadge')}</span>`
+    : r.ok === false ? `<span class="badge exited">${t('reg.badBadge')}</span>` : `<span class="hint">${t('reg.unchecked')}</span>`);
+  body.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">${t('reg.logins')}</h2>
+        <button type="button" class="btn primary" id="reg-add">${t('reg.add')}</button>
+      </div>
+      <p class="hint" style="margin:6px 0 12px">${t('reg.lead')}</p>
+      <div id="reg-form-box"></div>
+      ${list.length ? `<div class="nt-list">${list.map((r) => `
+        <div class="nt-row" data-host="${esc(r.host)}">
+          <span class="tag">${esc(r.host)}</span>
+          <div class="nt-name"><strong>${esc(r.user)}</strong><span class="hint">${esc(r.token)}</span></div>
+          ${badge(r)}
+          <div class="row nt-actions">
+            <button type="button" class="btn" data-reg="check">${t('reg.check')}</button>
+            <button type="button" class="btn" data-reg="edit">${t('nt.edit')}</button>
+            <button type="button" class="btn danger" data-reg="delete">${t('nt.delete')}</button>
+          </div>
+        </div>`).join('')}</div>` : `<p class="hint">${t('reg.none')}</p>`}
+      <div id="reg-out"></div>
+    </div>`;
+
+  const refresh = (l) => settingsRegistries(body, l);
+  document.getElementById('reg-add').addEventListener('click', () => regForm(null, refresh));
+  body.querySelectorAll('.nt-row').forEach((row) => {
+    const host = row.dataset.host;
+    const r = list.find((x) => x.host === host);
+    row.querySelectorAll('[data-reg]').forEach((b) => b.addEventListener('click', async () => {
+      const act = b.dataset.reg;
+      if (act === 'edit') return regForm(r, refresh);
+      if (act === 'delete' && !confirm(t('reg.deleteConfirm', { host }))) return;
+      b.disabled = true;
+      try {
+        if (act === 'check') {
+          b.textContent = t('reg.checking');
+          const d = await api('POST', '/api/registries/check', { host });
+          toast(t('reg.ok', { host }));
+          refresh(d.registries);
+        } else {
+          refresh((await api('DELETE', `/api/registries/${encodeURIComponent(host)}`)).registries);
+        }
+      } catch (err) {
+        // A refused login is marked on the list: show it there, and the reason below.
+        if (act === 'check') await refresh((await api('GET', '/api/registries').catch(() => ({ registries: list }))).registries);
+        document.getElementById('reg-out').innerHTML = errorBox(err);
+      }
+    }));
+  });
+}
+
+/** Adding or editing a registry login. */
+function regForm(r, done) {
+  const box = document.getElementById('reg-form-box');
+  box.innerHTML = `
+    <form class="nt-form" id="reg-form">
+      <h3>${r ? t('reg.editTitle', { host: esc(r.host) }) : t('reg.addTitle')}</h3>
+      <div class="field"><label for="reg-host">${t('reg.host')}</label>
+        <input id="reg-host" style="width:100%;max-width:420px" value="${esc(r?.host || '')}" placeholder="ghcr.io" autocomplete="off" spellcheck="false">
+        <p class="hint">${t('reg.hostHint')}</p></div>
+      <div class="field"><label for="reg-user">${t('reg.user')}</label>
+        <input id="reg-user" style="width:100%;max-width:420px" value="${esc(r?.user || '')}" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="reg-token">${t('reg.token')}</label>
+        <input id="reg-token" style="width:100%;max-width:420px" type="password" placeholder="${esc(r?.token || '')}" autocomplete="new-password">
+        ${r ? `<p class="hint">${t('reg.tokenHint')}</p>` : ''}</div>
+      <div id="regf-out"></div>
+      <div class="row">
+        <button class="btn primary">${t('set.save')}</button>
+        <button type="button" class="btn" id="regf-check">${t('reg.check')}</button>
+        <button type="button" class="btn" id="regf-cancel">${t('nt.cancel')}</button>
+      </div>
+    </form>`;
+  const payload = () => ({
+    host: document.getElementById('reg-host').value,
+    user: document.getElementById('reg-user').value,
+    token: document.getElementById('reg-token').value,
+  });
+  const out = document.getElementById('regf-out');
+  document.getElementById('regf-cancel').addEventListener('click', () => { box.innerHTML = ''; });
+  document.getElementById('regf-check').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = t('reg.checking');
+    try {
+      const d = await api('POST', '/api/registries/check', { ...payload(), oldHost: r?.host });
+      out.innerHTML = `<div class="notice info">${esc(t('reg.ok', { host: d.host }))}</div>`;
+    } catch (err) {
+      out.innerHTML = errorBox(err);
+    }
+    e.target.disabled = false;
+    e.target.textContent = t('reg.check');
+  });
+  document.getElementById('reg-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = r
+        ? await api('PUT', `/api/registries/${encodeURIComponent(r.host)}`, payload())
+        : await api('POST', '/api/registries', payload());
+      toast(t('set.saved'));
+      done(d.registries);
+    } catch (err) {
+      out.innerHTML = errorBox(err);
+    }
+  });
+  document.getElementById(r ? 'reg-user' : 'reg-host').focus();
+  box.scrollIntoView({ block: 'nearest' });
 }
 
 /** Adding or editing a channel. */
