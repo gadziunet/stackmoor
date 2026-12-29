@@ -2,6 +2,14 @@
 
 Notes for earlier versions are on the [Releases](https://github.com/gadziunet/stackmoor/releases) page.
 
+## 0.19.6 (2026-12-29)
+
+A security fix from the review of 26.12.2026 (`docs/security-26-12-2026.md`, item D9).
+
+### Security
+- **Notifications don't follow redirects or show the answer.** A webhook or ntfy server that answers with a redirect gets an error ("redirect not followed") instead of being followed, and when it answers with an error only the HTTP status is shown, not the page it sent back. So the notification settings can't be used to read pages on the panel's network. Telegram and Pushover still show their error text (e.g. "chat not found"). Addresses in the local network (ntfy, SMTP, S3/MinIO) keep working.
+- **Update checks: the registry's token only over https.** The token address that a registry names in its answer must be https, is not redirected, and its answer may be at most 64 KB. Redirects of the registry itself are followed by the panel only to https addresses (at most 3), and the token is not sent on to another host.
+
 ## 0.19.5 (2026-12-28)
 
 A fix for the Domain tab of stacks.
