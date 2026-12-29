@@ -10,7 +10,7 @@ import { snapshotStack } from '../src/backup-plan.js';
 import { openDb } from '../src/db.js';
 import { createSession, sessionMiddleware, destroySession } from '../src/auth.js';
 import { remoteDigest } from '../src/registry.js';
-import { cleanChannel } from '../src/notify.js';
+import { cleanChannel, deliver } from '../src/notify.js';
 import { buildMessage, sendMail } from '../src/smtp.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sm-sec-'));
@@ -117,4 +117,65 @@ test('D6: Pangolin only over https', async () => {
   assert.throws(() => cleanConfig({ ...base, endpoint: 'http://pangolin.example.com', apiUrl: 'https://api.example.com' }), { key: 'pg.needsHttps' });
   assert.throws(() => cleanConfig({ ...base, endpoint: 'https://pangolin.example.com', apiUrl: 'http://api.example.com' }), { key: 'pg.needsHttps' });
   assert.equal(cleanConfig({ ...base, endpoint: 'https://pangolin.example.com', apiUrl: 'https://api.example.com' }).apiUrl, 'https://api.example.com/v1');
+});
+
+test('D9: webhook and ntfy don’t follow redirects or show the answer', async () => {
+  const msg = { level: 'info', title: 't', body: 'b', server: 's', when: 'w' };
+  const seen = [];
+  const fetchFn = (status, text, headers = {}) => async (url, opts) => {
+    seen.push(opts.redirect);
+    return new Response(text, { status, headers });
+  };
+  const hook = { type: 'webhook', config: {}, secrets: { url: 'https://hook.example.com' } };
+  await assert.rejects(deliver(hook, msg, { fetchFn: fetchFn(302, null, { location: 'http://192.168.1.1/' }) }), /HTTP 302 \(redirect not followed\)/);
+  await assert.rejects(deliver(hook, msg, { fetchFn: fetchFn(500, 'secret page') }), (e) => e.message === 'HTTP 500');
+  const ntfy = { type: 'ntfy', config: { server: 'https://ntfy.example.com', topic: 'x' }, secrets: {} };
+  await assert.rejects(deliver(ntfy, msg, { fetchFn: fetchFn(404, 'internal') }), (e) => e.message === 'HTTP 404');
+  // Telegram is a fixed service: its error text helps (e.g. "chat not found").
+  const tg = { type: 'telegram', config: { chatId: '1' }, secrets: { token: '1:x' } };
+  await assert.rejects(deliver(tg, msg, { fetchFn: fetchFn(400, 'chat not found') }), /HTTP 400: chat not found/);
+  assert.ok(seen.every((r) => r === 'manual'));
+});
+
+test('D9: the registry’s token address must be https, its answer small, redirects only to https', async () => {
+  const realFetch = globalThis.fetch;
+  const challenge = (realm) => new Response(null, { status: 401, headers: { 'www-authenticate': `Bearer realm="${realm}",service="registry.example.com"` } });
+  try {
+    let tokenAsked = false;
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith('http://')) { tokenAsked = true; return new Response('{"token":"T"}'); }
+      return challenge('http://192.168.1.1/token');
+    };
+    assert.equal(await remoteDigest('registry.example.com/team/app:1'), null);
+    assert.equal(tokenAsked, false);
+
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith('https://auth.example.com/')) return new Response(JSON.stringify({ token: 'x'.repeat(70000) }));
+      return challenge('https://auth.example.com/token');
+    };
+    assert.equal(await remoteDigest('registry.example.com/team/app:1'), null);
+
+    const calls = [];
+    globalThis.fetch = async (url, opts = {}) => {
+      calls.push(`${url} ${opts.headers?.Authorization || '-'}`);
+      return new Response(null, { status: 307, headers: { location: 'http://192.168.1.1/v2/x' } });
+    };
+    assert.equal(await remoteDigest('registry.example.com/team/app:1'), null);
+    assert.equal(calls.length, 1);
+
+    // A redirect to https on another host works, without the token.
+    calls.length = 0;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      calls.push(`${new URL(u).host} ${opts.headers?.Authorization || '-'}`);
+      if (u.startsWith('https://auth.example.com/')) return new Response('{"token":"T"}');
+      if (u.startsWith('https://cdn.example.com/')) return new Response(null, { status: 200, headers: { 'docker-content-digest': 'sha256:cdn' } });
+      if (opts.headers?.Authorization !== 'Bearer T') return challenge('https://auth.example.com/token');
+      return new Response(null, { status: 307, headers: { location: 'https://cdn.example.com/m' } });
+    };
+    assert.equal(await remoteDigest('registry.example.com/team/app:1'), 'sha256:cdn');
+    assert.equal(calls.at(-1), 'cdn.example.com -');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
